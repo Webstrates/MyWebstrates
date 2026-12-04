@@ -122,3 +122,50 @@ describe.skipIf(!existsSync(V2_DIST))('a page that is open during the upgrade', 
 		expect(await page.evaluate(() => document.getElementById('open')?.textContent)).toBe('written in a tab that stays open');
 	}, 90000);
 });
+
+const BIG_STRATE_ZIP = resolve(import.meta.dirname, '../data/2Hza8abPssx369KMRPs6ZASnJQo3.zip');
+
+describe.skipIf(!existsSync(V2_DIST) || !existsSync(BIG_STRATE_ZIP))('migrating the large real strate', () => {
+	let bigEnv, url, before;
+
+	const documentState = (page) =>
+		page.evaluate(() => ({
+			domJsonLength: JSON.stringify(automerge.contentDoc.dom).length,
+			assets: webstrate.assets?.length,
+			assetIds: webstrate.assets.map((asset) => asset.id).sort(),
+		}));
+
+	beforeAll(async () => {
+		bigEnv = await startEnvironment({ dist: V2_DIST });
+		await bigEnv.installServiceWorker();
+		const importerUrl = await bigEnv.newStrate();
+		const importer = await bigEnv.openStrate(importerUrl, 'importer');
+		const newTab = bigEnv.browser
+			.waitForTarget((t) => t.type() === 'page' && /\/s\/[^/]+\/?$/.test(t.url()) && t.url() !== importerUrl, { timeout: 120000 })
+			.then((target) => target.page());
+		const [chooser] = await Promise.all([importer.waitForFileChooser(), importer.evaluate(() => webstrate.loadFromZip())]);
+		await chooser.accept([BIG_STRATE_ZIP]);
+		const page = await newTab;
+		await page.waitForFunction(() => window.webstrate?.loaded, { timeout: 120000 });
+		url = page.url();
+		before = await documentState(page);
+		await sleep(5000); // automerge-repo 2 saves asynchronously
+		for (const p of await bigEnv.browser.pages()) await p.close();
+		await bigEnv.restartServer({ dist: 'dist' });
+	}, 240000);
+
+	afterAll(async () => {
+		await bigEnv?.stop();
+	});
+
+	test('loads after the upgrade with the same document and all assets', async () => {
+		const page = await bigEnv.newPage('upgrade');
+		const started = performance.now();
+		await page.goto(`${bigEnv.origin}/`, { waitUntil: 'networkidle0' });
+		expect(await waitForFunction(page, isControlledByNewServiceWorker, 60000)).toBe(true);
+		const strate = await bigEnv.openStrate(url, 'migrated');
+		console.log(`Upgrade + migration + first load of the large strate: ${Math.round(performance.now() - started)} ms`);
+		expect(await documentState(strate)).toEqual(before);
+		expect(before.assets).toBe(18);
+	}, 180000);
+});
