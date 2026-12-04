@@ -41,7 +41,8 @@ test('adding an unreachable sync server does not block and still fires syncServe
 	});
 	// Connect timeout is 10s; the event fires once the attempt settles.
 	expect(await waitForFunction(pageA, () => window.__added.length > 0, 15000)).toBe(true);
-	expect(await pageA.evaluate(() => window.__added)).toEqual(['wss://localhost:1']);
+	// Loopback hosts use ws:// (coreUtils.syncServerUri).
+	expect(await pageA.evaluate(() => window.__added)).toEqual(['ws://localhost:1']);
 	expect(await pageA.evaluate(() => webstrate.getSyncServers())).toContain('localhost:1');
 	// The page keeps working.
 	await pageA.evaluate(() => (document.body.innerHTML = 'still editable'));

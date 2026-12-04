@@ -43,12 +43,16 @@ test('a failing data update fires databaseError and still throws to the caller',
 test('a DOM edit that cannot be saved fires editingError with the op type and parent element', async () => {
 	await pageA.evaluate(() => {
 		window.__databaseErrors.length = 0;
-		// Make the next write to the content document fail.
+		// Make the next write to the content document fail while it is applied (the change is
+		// rolled back), as a failing write would.
 		const handle = automerge.contentHandle;
 		const change = handle.change;
-		handle.change = () => {
+		handle.change = (changeFn) => {
 			handle.change = change;
-			throw new Error('simulated write failure');
+			return change.call(handle, (doc) => {
+				changeFn(doc);
+				throw new Error('simulated write failure');
+			});
 		};
 		document.body.appendChild(document.createElement('section'));
 	});

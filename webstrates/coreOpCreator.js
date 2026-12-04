@@ -5,6 +5,7 @@ import {coreEvents} from './coreEvents.js';
 import {corePathTree} from './corePathTree.js';
 import {coreUtils} from './coreUtils.js';
 import {coreJsonML} from './coreJsonML.js'
+import {coreRepo} from './coreRepo.js';
 //const coreDatabase = require('./coreDatabase'); Moved elementAtPath in here for now....
 //const corePathTree = require('./corePathTree');
 //const coreUtils = require('./coreUtils');
@@ -51,7 +52,8 @@ function elementAtPath(snapshot, path) {
 // Snapshot is optional (and only used in the internal recursion).
 	if (!path) {
 		path = snapshot;
-		snapshot = automerge.contentDoc.dom;
+		// During a batched DOM edit, earlier ops of the batch are only in the change's draft.
+		snapshot = (coreRepo.draftOf(automerge.contentHandle) ?? automerge.contentDoc).dom;
 	}
 	if (path.length > 0 && typeof path[path.length-1] === 'string') {
 		return null;

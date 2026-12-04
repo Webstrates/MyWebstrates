@@ -4,6 +4,7 @@ import {coreOpCreator} from './coreOpCreator.js';
 import {corePathTree} from './corePathTree.js';
 import { coreUtils } from "./coreUtils";
 import {coreRepo} from './coreRepo.js';
+import {coreMutation} from './coreMutation.js';
 
 const coreDocumentModule = {};
 
@@ -22,18 +23,48 @@ coreEvents.createEvent('dataUpdatedWithPatchSet');
 coreDocumentModule.localDataUpdates = false;
 
 coreDocumentModule.subscribeToOps = function() {
-	coreEvents.addEventListener('createdOps', (ops) => {
-		window.suppressChanges = true;
-		// The handle emits 'change' synchronously inside change(), which is what suppressChanges
-		// relies on. Also true for automerge-repo 3 (spike/test/repoBasics.test.js).
+	// Each delivery of mutation records is saved as one change: every change is a separately
+	// signed, stored and synced commit in automerge-repo 3, so e.g. 200 edits made in one go would
+	// otherwise cost ~2 ms each. The ops join the delivery's change as they are created
+	// (coreRepo.change), so creating the next op sees the earlier ones (coreOpCreator reads the
+	// change's draft). Ops outside a delivery (e.g. throttled ones) are saved on their own.
+	let batchContext = null;
+	coreMutation.setDeliveryWrapper((handleDelivery) => {
+		if (!automerge.contentHandle) return handleDelivery();
+		batchContext = { ops: [] };
+		let delivered = false;
 		try {
-			coreRepo.change(automerge.contentHandle, function(doc) {
-				applyOpsToDoc(ops, doc);
-			}, { ops });
+			saveChange(() => {
+				delivered = true;
+				handleDelivery();
+			}, batchContext);
 		} finally {
-			window.suppressChanges = false;
+			batchContext = null;
+			// The delivery must always be handled, or the PathTree falls out of step with the DOM. If
+			// the change failed before running (e.g. the document refuses edits), handle it unbatched:
+			// each op then tries to save, and reports its failure, on its own.
+			if (!delivered) handleDelivery();
 		}
+	});
+	coreEvents.addEventListener('createdOps', (ops) => {
+		if (batchContext) batchContext.ops.push(...ops);
+		saveChange((doc) => applyOpsToDoc(ops, doc), { ops });
 	}, coreEvents.PRIORITY.IMMEDIATE);
+}
+
+/**
+ * Changes the content document without applying the resulting patches to the DOM again (they come
+ * from the DOM). The handle emits 'change' synchronously inside change(), which is what
+ * suppressChanges relies on; also true for automerge-repo 3 (spike/test/repoBasics.test.js).
+ */
+function saveChange(changeFn, context) {
+	const outermost = !window.suppressChanges;
+	window.suppressChanges = true;
+	try {
+		coreRepo.change(automerge.contentHandle, changeFn, context);
+	} finally {
+		if (outermost) window.suppressChanges = false;
+	}
 }
 
 coreDocumentModule.handlePatches = function(patches) {

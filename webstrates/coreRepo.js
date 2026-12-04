@@ -31,6 +31,7 @@ coreRepoModule.AutomergeRepo = AutomergeRepo;
 const backends = new WeakMap(); // repo -> SubductionBackend
 
 const writeErrorListeners = new Set();
+const drafts = new Map(); // handle -> draft document of the change in progress
 
 function reportWriteError(error, handle, context) {
 	console.error(`Failed to change document ${handle?.documentId}`, error);
@@ -61,13 +62,34 @@ coreRepoModule.addWriteErrorListener = (listener) => {
  * marked handled so fire-and-forget callers do not cause unhandled rejections.
  * @param {DocHandle} handle
  * @param {(doc) => void} changeFn
+ * A change of a document made while another change of it is running joins that change.
  * @param {object} [context] Passed to write-error listeners, e.g. { ops } for DOM edits.
  * @returns {Promise<void>}
  */
 coreRepoModule.change = (handle, changeFn, context) => {
+	const draft = drafts.get(handle);
+	if (draft) {
+		// A change of a document whose change is already running (e.g. from an event handler
+		// during a batched DOM edit) joins that change instead of nesting one. Its failure is
+		// reported here: callers like event dispatchers may swallow the exception.
+		try {
+			changeFn(draft);
+		} catch (error) {
+			reportWriteError(error, handle, context);
+			throw error;
+		}
+		return Promise.resolve();
+	}
 	let result;
 	try {
-		result = handle.change(changeFn);
+		result = handle.change((doc) => {
+			drafts.set(handle, doc);
+			try {
+				changeFn(doc);
+			} finally {
+				drafts.delete(handle);
+			}
+		});
 	} catch (error) {
 		reportWriteError(error, handle, context);
 		throw error;
@@ -76,6 +98,9 @@ coreRepoModule.change = (handle, changeFn, context) => {
 	promise.catch((error) => reportWriteError(error, handle, context));
 	return promise;
 };
+
+/** The draft of the change of `handle` in progress, if any (reads during a change see it). */
+coreRepoModule.draftOf = (handle) => drafts.get(handle);
 
 const base64ToBytes = (base64) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 

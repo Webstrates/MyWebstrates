@@ -15,6 +15,12 @@ coreMutationModule.setDocument = (_document) => {
 
 coreEvents.createEvent('mutation');
 
+// Runs each delivery of mutation records; coreDocument wraps it in one document change.
+let runDelivery = (handleDelivery) => handleDelivery();
+coreMutationModule.setDeliveryWrapper = (wrapper) => {
+	runDelivery = wrapper;
+};
+
 const observerOptions = {
 	childList: true,
 	subtree: true,
@@ -43,6 +49,10 @@ coreMutationModule.emitMutationsFrom = (_rootElement) => {
 };
 
 function mutationsHandler(mutations) {
+	runDelivery(() => handleMutations(mutations));
+}
+
+function handleMutations(mutations) {
 	mutations.forEach(function forEachMutation(mutation) {
 		// DocumentFragments (as per the specification) can't have parents, even if they actually do.
 		// Therefore, they also can't exist in the PathTree. Instead, we pretend that they *are*
