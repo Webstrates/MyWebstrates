@@ -77,6 +77,9 @@ export async function startEnvironment() {
 		executablePath: CHROME_PATH,
 		headless: process.env.MWS_TEST_HEADLESS !== 'false',
 		userDataDir: profile,
+		// Tests must never reach real Webstrates sync servers: imported strates may federate with
+		// them (e.g. sync.webstrates.net), and syncing would upload test data.
+		args: ['--host-resolver-rules=MAP *.webstrates.net 127.0.0.1, MAP webstrates.net 127.0.0.1'],
 	});
 	const origin = `http://localhost:${port}`;
 
