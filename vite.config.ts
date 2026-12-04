@@ -1,5 +1,6 @@
 import { resolve } from "path";
 import { defineConfig } from "vite";
+import { configDefaults } from "vitest/config";
 import { replaceCodePlugin } from "vite-plugin-replace";
 
 
@@ -41,4 +42,9 @@ export default defineConfig({
     ],
 
     define: { "process.env": {} },
+
+    test: {
+        // spike/ has its own dependencies (automerge-repo 3 beta) and vitest config.
+        exclude: [...configDefaults.exclude, "spike/**"],
+    },
 })
