@@ -60,7 +60,9 @@ export async function waitForFunction(page, fn, timeout = 2000, ...args) {
  */
 export async function startEnvironment() {
 	const port = await freePort();
-	const server = spawn('npx', ['serve', 'dist', '-l', String(port), '--no-clipboard'], {
+	// cleanUrls off: serve otherwise 301-redirects *.html, and the service worker would cache
+	// (and fail to use) the redirects.
+	const server = spawn('npx', ['serve', 'dist', '-l', String(port), '--no-clipboard', '-c', resolve(import.meta.dirname, 'serve.json')], {
 		cwd: ROOT,
 		stdio: 'ignore',
 	});

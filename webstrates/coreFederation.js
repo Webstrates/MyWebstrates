@@ -1,7 +1,7 @@
-import {BrowserWebSocketClientAdapter} from "@automerge/automerge-repo-network-websocket";
 import {globalObject} from "./globalObject";
 import {coreUtils} from "./coreUtils";
 import { coreEvents } from './coreEvents.js';
+import { coreRepo } from './coreRepo.js';
 
 const coreFederationModule = {};
 
@@ -39,31 +39,28 @@ function tellServiceWorkerToFederate(uri) {
 	navigator.serviceWorker.controller.postMessage({ type: "FEDERATE", host: uri }, [messageChannel.port2])
 }
 
-const syncServers = [];
-coreFederationModule.addSyncServerToRepo = function(uri, repo) {
+// One repo per page: created on first use.
+let syncServers;
+const syncServersFor = (repo) => (syncServers ??= coreRepo.createSyncServers(repo));
+
+coreFederationModule.addSyncServerToRepo = async function(uri, repo) {
+	const servers = syncServersFor(repo);
+	if (servers.has(uri)) {
+		await servers.add(uri);
+		return;
+	}
 	console.log("Connecting to sync server:", uri)
-	return new Promise((resolve, reject) => {
-		if (!syncServers.includes(uri)) {
-			let clientAdapter = new BrowserWebSocketClientAdapter(uri)
-			repo.networkSubsystem.addNetworkAdapter(clientAdapter);
-			syncServers.push(uri);
-			clientAdapter.on('ready', (p) => {
-				globalObject.triggerEvent('syncServerAdded', uri);
-				resolve();
-			});
-		} else {
-			resolve();
-		}
-	});
+	await servers.add(uri);
+	globalObject.triggerEvent('syncServerAdded', uri);
 }
 
 coreEvents.addEventListener('receivedDocument', async () => {
 	let rootDoc = await automerge.rootHandle.doc();
-	for (let host of rootDoc.meta.federations) {
+	await Promise.all(rootDoc.meta.federations.map((host) => {
 		let uri;
 		[host, uri] = cleanHost(host);
-		await coreFederationModule.addSyncServerToRepo(uri, automerge.repo);
-	}
+		return coreFederationModule.addSyncServerToRepo(uri, automerge.repo);
+	}));
 	automerge.rootHandle.on('change', async (change) => {
 		for (let p of change.patches) {
 			if (p.action === 'splice' && p.path.join(".").startsWith('meta.federations')) {
@@ -74,7 +71,7 @@ coreEvents.addEventListener('receivedDocument', async () => {
 			}
 			if (p.action === 'put' && p.path.join(".").startsWith('meta.federations')) {
 				let rootDoc = await automerge.rootHandle.doc();
-				let diff = syncServers.filter(x => !rootDoc.meta.federations.includes(x.replace(/(^\w+:|^)\/\//, '')));
+				let diff = coreFederationModule.getSyncServerUris().filter(x => !rootDoc.meta.federations.includes(x.replace(/(^\w+:|^)\/\//, '')));
 				if (diff.length > 0) {
 					for (let uri of diff) {
 						globalObject.triggerEvent('syncServerRemoved', uri);
@@ -86,20 +83,18 @@ coreEvents.addEventListener('receivedDocument', async () => {
 });
 
 
-coreFederationModule.getSyncServers = function() {
-	return syncServers.map(s => s.replace('wss://', ''));
+coreFederationModule.getSyncServerUris = function() {
+	return syncServers ? syncServers.list() : [];
 }
 
-coreFederationModule.removeSyncServerFromRepo = function(uri, repo) {
-	return new Promise((resolve, reject) => {
-		if (syncServers.includes(uri)) {
-			syncServers.splice(syncServers.indexOf(uri), 1);
-			globalObject.triggerEvent('syncServerRemoved', uri);
-			resolve();
-		} else {
-			resolve();
-		}
-	});
+coreFederationModule.getSyncServers = function() {
+	return coreFederationModule.getSyncServerUris().map(s => s.replace('wss://', ''));
+}
+
+coreFederationModule.removeSyncServerFromRepo = async function(uri, repo) {
+	if (syncServersFor(repo).remove(uri)) {
+		globalObject.triggerEvent('syncServerRemoved', uri);
+	}
 }
 
 function cleanHost(host) {

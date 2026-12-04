@@ -19,6 +19,13 @@ export default defineConfig({
                 entryFileNames: `[name].js`,
                 chunkFileNames: `[name].js`,
                 assetFileNames: `[name].[ext]`,
+                // The service worker caches the build by file name (FILES_TO_CACHE), so the
+                // chunk with Automerge (shared by main and P2PSetup) gets a fixed name instead
+                // of one Rollup derives from whichever module it happens to start with.
+                manualChunks: (id) =>
+                    id.includes("/node_modules/@automerge/") || id.endsWith("/webstrates/coreRepo.js")
+                        ? "automerge"
+                        : undefined,
             },
         },
         minify: false

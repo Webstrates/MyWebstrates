@@ -1,14 +1,10 @@
-import { automergeWasmBase64 } from "@automerge/automerge/automerge.wasm.base64";
-import * as Automerge from "@automerge/automerge-repo/slim"
-import { IndexedDBStorageAdapter } from "@automerge/automerge-repo-storage-indexeddb"
-import { BrowserWebSocketClientAdapter } from "@automerge/automerge-repo-network-websocket"
-import { MessageChannelNetworkAdapter } from "@automerge/automerge-repo-network-messagechannel"
+import {coreRepo} from "./webstrates/coreRepo.js";
 await import("es-module-shims")
 
+const Automerge = coreRepo.AutomergeRepo;
 window.Automerge = Automerge;
 window.AutomergeCore = Automerge.Automerge;
 
-const Repo = Automerge.Repo;
 const documentProxyObj = {};
 const documentProxy = new Proxy(document, documentProxyObj);
 window.documentProxy = documentProxy;
@@ -99,15 +95,11 @@ async function installServiceWorker() {
 }
 
 async function initializeRepo() {
-	await Automerge.initializeBase64Wasm(automergeWasmBase64);
-	let peerId = "mywebstrates-client-" + Math.round(Math.random() * 1000000);
-	const repo = new Repo({
-		storage: new IndexedDBStorageAdapter(),
-		network: [],
-		peerId: peerId,
+	const repo = await coreRepo.createRepo({
+		peerIdPrefix: "mywebstrates-client",
 		sharePolicy: async (peerId) => peerId.includes("storage-server") || peerId.includes("service-worker") || peerId.includes("p2p"),
 	});
-	coreEvents.triggerEvent('peerIdReceived', {id: peerId});
+	coreEvents.triggerEvent('peerIdReceived', {id: repo.peerId});
 
 	let remoteHost = coreUtils.getLocationObject().remoteHost;
 	if (remoteHost) {
@@ -119,15 +111,11 @@ async function initializeRepo() {
 
 // Borrowed from trail-runner
 function setupMessageChannel(repo) {
-	if (!navigator.serviceWorker.controller) {
+	if (!coreRepo.connectToServiceWorker(repo)) {
 		console.log("No service worker is controlling this tab right now.")
 		return
 	}
 
-	// Send one side of a MessageChannel to the service worker and register the other with the repo.
-	const messageChannel = new MessageChannel()
-	repo.networkSubsystem.addNetworkAdapter(new MessageChannelNetworkAdapter(messageChannel.port1))
-	navigator.serviceWorker.controller.postMessage({type: "INIT_PORT"}, [messageChannel.port2])
 	navigator.serviceWorker.addEventListener("message", (event) => {
 		if (event.data.type == 'ASSET_REQUEST') {
 			let asset;

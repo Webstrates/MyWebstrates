@@ -1,26 +1,16 @@
 import "./qrcode.js";
 import {Html5QrcodeScanner} from "html5-qrcode";
-import { automergeWasmBase64 } from "@automerge/automerge/automerge.wasm.base64";
-import * as Automerge from "@automerge/automerge-repo/slim"
-import { IndexedDBStorageAdapter } from "@automerge/automerge-repo-storage-indexeddb"
-import { MessageChannelNetworkAdapter } from "@automerge/automerge-repo-network-messagechannel"
+import {coreRepo} from "../webstrates/coreRepo.js";
 import {WebRTCNetworkAdapter} from "./WebRTCNetworkAdapter";
-
-const Repo = Automerge.Repo;
 
 await import("es-module-shims")
 
-await Automerge.initializeBase64Wasm(automergeWasmBase64);
-
 let connection;
-const messageChannel = new MessageChannel()
-let repo = new Repo({
-	storage: new IndexedDBStorageAdapter(),
-	peerId: "p2p-" + Math.round(Math.random() * 1000000),
+let repo = await coreRepo.createRepo({
+	peerIdPrefix: "p2p",
 	sharePolicy: async (peerId) => true,
 });
-repo.networkSubsystem.addNetworkAdapter(new MessageChannelNetworkAdapter(messageChannel.port1))
-navigator.serviceWorker.controller.postMessage({type: "INIT_PORT"}, [messageChannel.port2])
+coreRepo.connectToServiceWorker(repo);
 window.repo = repo;
 
 function createChallenge(){

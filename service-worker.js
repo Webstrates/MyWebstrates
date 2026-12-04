@@ -1,8 +1,5 @@
-import { automergeWasmBase64 } from "@automerge/automerge/automerge.wasm.base64";
-import * as AutomergeRepo from "@automerge/automerge-repo/slim"
-import { IndexedDBStorageAdapter } from "@automerge/automerge-repo-storage-indexeddb"
-import { BrowserWebSocketClientAdapter } from "@automerge/automerge-repo-network-websocket"
-import { MessageChannelNetworkAdapter } from "@automerge/automerge-repo-network-messagechannel"
+import {coreRepo} from "./webstrates/coreRepo";
+import {FILES_TO_CACHE} from "./filesToCache.js";
 import { ZipReader, BlobReader, BlobWriter, TextWriter } from "@zip.js/zip.js";
 import mime from 'mime';
 import * as parse5 from "parse5";
@@ -11,28 +8,10 @@ import {jsonmlAdapter} from "./webstrates/jsonml-adapter";
 import jsonmlTools from "jsonml-tools";
 import { md5 } from 'js-md5';
 try {
-const Repo = AutomergeRepo.Repo;
+const AutomergeRepo = coreRepo.AutomergeRepo;
 const Automerge = AutomergeRepo.Automerge;
 
-const CACHE_NAME = "v654";
-const FILES_TO_CACHE = [
-	"_commonjsHelpers.js",
-	"_commonjsHelpers.js.map",
-	"es-module-shims.js",
-	"es-module-shims.js.map",
-	"index.html",
-	"index.js",
-	"index.js.map",
-	"P2PSetup.js",
-	"P2PSetup.js.map",
-	"main.js",
-	"main.js.map",
-	"favicon.ico",
-	"local-first.png",
-	"mywebstrates.png",
-	"p2p/P2PSetup.html",
-	"vite.svg"
-];
+const CACHE_NAME = "v655";
 
 const stratesWithCache = new Map();
 
@@ -42,13 +21,10 @@ const SELF_CLOSING_TAGS = ['area', 'base', 'br', 'col', 'embed',
 
 async function initializeRepo() {
 	console.log("Initializing repo in service worker");
-	await AutomergeRepo.initializeBase64Wasm(automergeWasmBase64);
-	const repo = new Repo({
-		storage: new IndexedDBStorageAdapter(),
-		network: [],
-		peerId: "service-worker-" + Math.round(Math.random() * 1000000),
+	const repo = await coreRepo.createRepo({
+		peerIdPrefix: "service-worker",
 		sharePolicy: async (peerId) => peerId.includes("p2p"),
-	})
+	});
 
 
 	console.log("Completed repo in service worker");
@@ -79,28 +55,16 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("message", async (event) => {
 	if (event.data && event.data.type === "INIT_PORT") {
-		const clientPort = event.ports[0]
-		;(await repo).networkSubsystem.addNetworkAdapter(
-			new MessageChannelNetworkAdapter(clientPort, { useWeakRef: true })
-		)
+		coreRepo.acceptClientPort(await repo, event.ports[0]);
 	} else if (event.data && event.data.type === "FEDERATE") {
 		const url = event.data.host
 		addSyncServer(url);
 	}
 });
 
-const syncServers = [];
+const syncServers = coreRepo.createSyncServers(repo);
 async function addSyncServer(url) {
-	if (!syncServers.includes(url)) {
-		const clientAdapter = new BrowserWebSocketClientAdapter(url);
-		(await repo).networkSubsystem.addNetworkAdapter(clientAdapter);
-		await new Promise((resolve) => {
-			clientAdapter.on('peer-candidate', () => {
-				resolve();
-			});
-		});
-		syncServers.push(url);
-	}
+	await syncServers.add(url);
 }
 self.addSyncServer = addSyncServer
 

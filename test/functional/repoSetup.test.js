@@ -1,0 +1,55 @@
+'use strict';
+
+// Covers the entry points that set up repos through webstrates/coreRepo.js and the sync server
+// handling in coreFederation.js. Not ported from Webstrates.
+
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import { twoPagesOnNewStrate, waitForFunction } from './harness.js';
+
+let env, pageA;
+
+beforeAll(async () => {
+	({ env, pageA } = await twoPagesOnNewStrate());
+});
+
+afterAll(async () => {
+	await env?.stop();
+});
+
+test('the P2P setup page creates a repo connected to the service worker', async () => {
+	const page = await env.newPage('p2p');
+	await page.goto(`${env.origin}/p2p`, { waitUntil: 'networkidle0' });
+	expect(await waitForFunction(page, () => window.repo && window.repo.peerId, 10000)).toBe(true);
+	expect(await page.evaluate(() => window.repo.peerId)).toMatch(/^p2p-\d+$/);
+	expect(env.pageErrors.filter((e) => e.label === 'p2p')).toEqual([]);
+	await page.close();
+});
+
+test('the page repo uses the client peer ID prefix', async () => {
+	expect(await pageA.evaluate(() => automerge.repo.peerId)).toMatch(/^mywebstrates-client-\d+$/);
+});
+
+test('adding an unreachable sync server does not block and still fires syncServerAdded', async () => {
+	await pageA.evaluate(() => {
+		window.__added = [];
+		webstrate.on('syncServerAdded', (uri) => window.__added.push(uri));
+		webstrate.addSyncServer('localhost:1');
+	});
+	// Connect timeout is 10s; the event fires once the attempt settles.
+	expect(await waitForFunction(pageA, () => window.__added.length > 0, 15000)).toBe(true);
+	expect(await pageA.evaluate(() => window.__added)).toEqual(['wss://localhost:1']);
+	expect(await pageA.evaluate(() => webstrate.getSyncServers())).toContain('localhost:1');
+	// The page keeps working.
+	await pageA.evaluate(() => (document.body.innerHTML = 'still editable'));
+	expect(await pageA.evaluate(() => document.body.innerHTML)).toBe('still editable');
+}, 30000);
+
+test('removing a sync server fires syncServerRemoved and drops it from the list', async () => {
+	await pageA.evaluate(() => {
+		window.__removed = [];
+		webstrate.on('syncServerRemoved', (uri) => window.__removed.push(uri));
+		webstrate.removeSyncServer('localhost:1');
+	});
+	expect(await waitForFunction(pageA, () => window.__removed.length > 0)).toBe(true);
+	expect(await pageA.evaluate(() => webstrate.getSyncServers())).not.toContain('localhost:1');
+});
