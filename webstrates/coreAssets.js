@@ -4,6 +4,7 @@ import { coreUtils } from './coreUtils.js';
 import { coreAssets } from './coreAssets.js';
 import { globalObject } from './globalObject.js';
 import { coreDocument } from './coreDocument.js';
+import {coreRepo} from './coreRepo.js';
 
 const assetsModule = {};
 
@@ -52,15 +53,15 @@ globalObject.publicObject.addAssetFromFile = async (file) => {
 		let reader = new FileReader();
 		reader.onload = async function (e) {
 			let arrayBuffer = e.target.result;
-			let assetHandle = (await automerge.repo).create()
-			await assetHandle.change(d => {
+			let assetHandle = await (await automerge.repo).create()
+			await coreRepo.change(assetHandle, d => {
 				d.data = new Uint8Array(arrayBuffer);
 				d.mimeType = file.type;
 				d.fileName = file.name;
 				d.v = 0;
 			});
 			let assetObject = {fileName: file.name, fileSize: file.size, mimeType: file.type, id: assetHandle.documentId};
-			automerge.contentHandle.change(d => {
+			coreRepo.change(automerge.contentHandle, d => {
 				for (const asset of d.assets) {
 					if (asset.fileName === file.name) {
 						d.assets.splice(d.assets.indexOf(asset), 1);
@@ -108,7 +109,7 @@ globalObject.publicObject.uploadAsset = (callback = () => {}, options = {}) => {
 };
 
 globalObject.publicObject.deleteAsset = (assetName, callback) => {
-	automerge.contentHandle.change((doc) => {
+	coreRepo.change(automerge.contentHandle, (doc) => {
 		let toRemove;
 		for (let i = 0; i<doc.assets.length; i++) {
 			let asset = doc.assets[i];

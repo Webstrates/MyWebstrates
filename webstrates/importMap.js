@@ -1,4 +1,5 @@
 import { globalObject } from './globalObject.js';
+import {coreRepo} from './coreRepo.js';
 
 const importMapObjectModule = {};
 
@@ -58,29 +59,29 @@ function stringify() {
 
 function remove() {
 	if (!automerge.rootDoc.meta.importMap) return;
-	automerge.rootHandle.change(d => delete d.meta.importMap);
+	coreRepo.change(automerge.rootHandle, d => delete d.meta.importMap);
 }
 
 function create(map = { imports: {}}) {
 	if (automerge.rootDoc.meta.importMap) return;
-	automerge.rootHandle.change(d => d.meta.importMap = map);
+	coreRepo.change(automerge.rootHandle, d => d.meta.importMap = map);
 }
 
 function addImport(path, value) {
 	if (!automerge.rootDoc.meta.importMap) create();
-	automerge.rootHandle.change(d => d.meta.importMap.imports[path] = value);
+	coreRepo.change(automerge.rootHandle, d => d.meta.importMap.imports[path] = value);
 }
 
 function removeImport(path) {
 	if (!automerge.rootDoc.meta.importMap || !automerge.rootDoc.meta.importMap.imports || !automerge.rootDoc.meta.importMap.imports[path]) return;
-	automerge.rootHandle.change(d => delete d.meta.importMap.imports[path]);
+	coreRepo.change(automerge.rootHandle, d => delete d.meta.importMap.imports[path]);
 }
 
 function replace(importMap) {
 	if (typeof importMap === 'string') {
 		importMap = JSON.parse(importMap);
 	}
-	automerge.rootHandle.change(d => d.meta.importMap = importMap);
+	coreRepo.change(automerge.rootHandle, d => d.meta.importMap = importMap);
 }
 
 

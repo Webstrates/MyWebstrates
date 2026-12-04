@@ -9,6 +9,36 @@ type declarations and READMEs that must be confirmed in the Phase 0 spike before
 
 ---
 
+## 0. Pre-migration cleanup (on automerge-repo 2)
+
+Done before touching dependencies, so the migration diff stays small and is covered by tests:
+
+- **Functional tests** (`test/functional/`, `npm run test:functional`): the server-independent
+  Webstrates suites ported to puppeteer-core against the production build, plus versioning,
+  repo setup and error-event suites. These must pass unchanged after the migration.
+- **`webstrates/coreRepo.js`** is the only module that imports the Automerge packages: repo
+  creation, the tab <-> SW channel, sync servers, and `coreRepo.change(handle, fn, context)`,
+  which every write goes through. §3.1's per-file inventory now mostly collapses into this
+  module; the migration replaces its internals (cf. `spike/syncServers.js`,
+  `spike/messagePortTransport.js`).
+- **All `create()`/`clone()` calls are awaited**, and `coreRepo.change()` always returns a
+  Promise, so §3.2 and §3.3 are already done.
+- **Error surface:** `webstrate.on('databaseError' | 'editingError')` (`webstrates/databaseErrors.js`).
+  The v3 write failures (§2) arrive there.
+- **Service worker cache list** is in `filesToCache.js`, and the SW build fails if it does not
+  match `dist/`. Adding Subduction will change the chunks, and before this a renamed chunk
+  silently stopped the SW from installing.
+
+Findings that matter for the migration:
+
+- `'change'` fires synchronously inside `change()` in v2 **and v3**, so `coreDocument`'s
+  `suppressChanges` keeps working (`spike/test/repoBasics.test.js`).
+- **A failed DOM write leaves the page's DOM and the document diverged.** The next op's path
+  is wrong ("index N is out of bounds"), and the page does not recover until it is reloaded
+  (`test/functional/databaseErrors.test.js`, recorded as `test.fails`). With v3 a write failure also
+  makes the document refuse further local edits. Recovery should re-populate the DOM from the
+  document after a failed write; design it as part of Phase 3.
+
 ## 1. Target versions
 
 | Package | Now (installed) | Target | Notes |

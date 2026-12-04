@@ -159,14 +159,14 @@ function handleRemoteFetch(event) {
 				if (dataDocHandle) {
 					let cache = {};
 					cache[event.request.url] = dataDocHandle.documentId;
-					await docHandle.change(d => d.cache = cache);
+					await coreRepo.change(docHandle, d => d.cache = cache);
 				}
 				//return newResponse;
 			} else if (doc && doc.cache && !doc.cache[event.request.url]) {
 				// if the cache exists, but the file hasn't been cached, we cache it
 				let dataDocHandle = await createDataDoc(event.request);
 				if (dataDocHandle) {
-					await docHandle.change(d => d.cache[event.request.url] = dataDocHandle.documentId);
+					await coreRepo.change(docHandle, d => d.cache[event.request.url] = dataDocHandle.documentId);
 				}
 			}
 			doc = await docHandle.doc();
@@ -238,9 +238,9 @@ async function handleNewMatch(event, newMatch) {
 				if (entry.filename !== "index.html") { // It's an asset
 					let blob = await entry.getData(new BlobWriter());
 					let data = new Uint8Array(await blob.arrayBuffer());
-					let assetHandle = (await repo).create();
+					let assetHandle = await (await repo).create();
 					let mimeType = mime.getType(entry.filename);
-					await assetHandle.change(d => {
+					await coreRepo.change(assetHandle, d => {
 						d.data = data;
 						d.mimetype = mimeType;
 						d.fileName = entry.filename;
@@ -251,15 +251,15 @@ async function handleNewMatch(event, newMatch) {
 				}
 			}
 		}
-		let rootHandle = (await repo).create()
-		let contentHandle = (await repo).create()
+		let rootHandle = await (await repo).create()
+		let contentHandle = await (await repo).create()
 		let contentEditable =  newMatch?.groups?.option === 'editable' && newMatch?.groups?.value !== 'false';
-		await contentHandle.change(d => {
+		await coreRepo.change(contentHandle, d => {
 			d.assets = assets;
 			d.data = {};
 			d.dom = jsonML ? jsonML : generateDOM("New webstrate", contentEditable)
 		});
-		await rootHandle.change(d => {
+		await coreRepo.change(rootHandle, d => {
 			d.meta = {federations: []};
 			d.content = contentHandle.documentId;
 		});
@@ -472,7 +472,7 @@ async function createDataDoc(request) {
 		handle = await (await repo).find(knownAlready);
 	} else {
 		handle = await (await repo).create();
-		await handle.change(d => {
+		await coreRepo.change(handle, d => {
 			d.data = data;
 			d.url = request.url;
 			d.headers = headers;

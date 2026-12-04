@@ -18,6 +18,53 @@ const DEFAULT_CONNECT_TIMEOUT = 10000;
 /** The automerge-repo namespace (Repo, NetworkAdapter, Automerge, ...). */
 coreRepoModule.AutomergeRepo = AutomergeRepo;
 
+const writeErrorListeners = new Set();
+
+function reportWriteError(error, handle, context) {
+	console.error(`Failed to change document ${handle?.documentId}`, error);
+	for (const listener of writeErrorListeners) {
+		try {
+			listener(error, handle, context);
+		} catch (listenerError) {
+			console.error(listenerError);
+		}
+	}
+}
+
+/**
+ * Registers a listener for failed document changes: (error, handle, context) => void.
+ * The service worker has no page to show errors in, so this is a plain callback, not an event.
+ */
+coreRepoModule.addWriteErrorListener = (listener) => {
+	writeErrorListeners.add(listener);
+};
+
+/**
+ * Changes a document. Use this instead of handle.change() everywhere.
+ *
+ * Always returns a Promise: automerge-repo 3's change() is asynchronous and can fail after it
+ * returns (e.g. on a storage error), while 2's is synchronous. Failures are reported to the
+ * write-error listeners. A synchronous failure is rethrown, as before; an asynchronous one
+ * rejects the returned promise, which is marked handled so fire-and-forget callers do not
+ * cause unhandled rejections.
+ * @param {DocHandle} handle
+ * @param {(doc) => void} changeFn
+ * @param {object} [context] Passed to write-error listeners, e.g. { ops } for DOM edits.
+ * @returns {Promise<void>}
+ */
+coreRepoModule.change = (handle, changeFn, context) => {
+	let result;
+	try {
+		result = handle.change(changeFn);
+	} catch (error) {
+		reportWriteError(error, handle, context);
+		throw error;
+	}
+	const promise = Promise.resolve(result);
+	promise.catch((error) => reportWriteError(error, handle, context));
+	return promise;
+};
+
 /**
  * Initialises Automerge's WASM and creates a repo stored in IndexedDB.
  * @param {object} options

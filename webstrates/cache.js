@@ -1,4 +1,5 @@
 import { globalObject } from './globalObject.js';
+import {coreRepo} from './coreRepo.js';
 
 const cacheObjectModule = {};
 
@@ -61,25 +62,25 @@ Object.defineProperty(publicObject, 'remove', {
 
 function remove(url) {
 	if (!automerge.contentDoc.cache || !automerge.contentDoc.cache[url]) throw new Error(`${url} is not cached`);
-	automerge.contentHandle.change(d => delete d.cache[url]);
+	coreRepo.change(automerge.contentHandle, d => delete d.cache[url]);
 }
 
 function enable() {
-	automerge.rootHandle.change(d => {
+	coreRepo.change(automerge.rootHandle, d => {
 		d.meta.caching = true
 	});
-	automerge.contentHandle.change(d => {
+	coreRepo.change(automerge.contentHandle, d => {
 		if (!d.cache)	d.cache = {};
 	})
 }
 
 function disable() {
-	automerge.rootHandle.change(d => d.meta.caching = false);
+	coreRepo.change(automerge.rootHandle, d => d.meta.caching = false);
 }
 
 function clear()
 {
-	automerge.contentHandle.change(d => d.cache = {});
+	coreRepo.change(automerge.contentHandle, d => d.cache = {});
 }
 
 

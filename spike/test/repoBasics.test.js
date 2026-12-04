@@ -105,3 +105,16 @@ test('import({ docId }) preserves a legacy 16-byte ID and its history (§4.8)', 
 	const found = await repo.find(`automerge:${legacyId}`);
 	expect(found.doc()).toEqual({ content: 'abc', more: true });
 });
+
+test('the change event fires synchronously inside change() (coreDocument suppressChanges relies on it)', async () => {
+	const { repo } = peer();
+	const handle = await repo.create({ n: 0 });
+	let firedDuringChange = false;
+	let inside = false;
+	handle.on('change', () => (firedDuringChange = inside));
+	inside = true;
+	const pending = handle.change((d) => (d.n = 1));
+	inside = false;
+	await pending;
+	expect(firedDuringChange).toBe(true);
+});

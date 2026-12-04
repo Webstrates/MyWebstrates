@@ -11,7 +11,7 @@ globalObject.createEvent('syncServerRemoved');
 globalObject.publicObject.addSyncServer = (host) => {
 	let uri;
 	[host, uri] = cleanHost(host);
-	automerge.rootHandle.change((doc) => {
+	coreRepo.change(automerge.rootHandle, (doc) => {
 		if (!doc.meta.federations) doc.meta.federations = [];
 		if (doc.meta.federations.includes(host)) return;
 		doc.meta.federations.push(host);
@@ -22,7 +22,7 @@ globalObject.publicObject.addSyncServer = (host) => {
 globalObject.publicObject.removeSyncServer = (host) => {
 	let uri;
 	[host, uri] = cleanHost(host);
-	automerge.rootHandle.change((doc) => {
+	coreRepo.change(automerge.rootHandle, (doc) => {
 		if (!doc.meta.federations) return;
 		if (!doc.meta.federations.includes(host)) return;
 		doc.meta.federations = doc.meta.federations.filter(f => f !== host);

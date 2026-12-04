@@ -3,6 +3,7 @@ import {coreEvents} from './coreEvents.js';
 import {coreOpCreator} from './coreOpCreator.js';
 import {corePathTree} from './corePathTree.js';
 import { coreUtils } from "./coreUtils";
+import {coreRepo} from './coreRepo.js';
 
 const coreDocumentModule = {};
 
@@ -23,10 +24,15 @@ coreDocumentModule.localDataUpdates = false;
 coreDocumentModule.subscribeToOps = function() {
 	coreEvents.addEventListener('createdOps', (ops) => {
 		window.suppressChanges = true;
-		automerge.contentHandle.change(function(doc) {
-			applyOpsToDoc(ops, doc);
-		})
-		window.suppressChanges = false;
+		// The handle emits 'change' synchronously inside change(), which is what suppressChanges
+		// relies on. Also true for automerge-repo 3 (spike/test/repoBasics.test.js).
+		try {
+			coreRepo.change(automerge.contentHandle, function(doc) {
+				applyOpsToDoc(ops, doc);
+			}, { ops });
+		} finally {
+			window.suppressChanges = false;
+		}
 	}, coreEvents.PRIORITY.IMMEDIATE);
 }
 

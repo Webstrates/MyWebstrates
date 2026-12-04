@@ -1,4 +1,5 @@
 import { globalObject } from './globalObject.js';
+import {coreRepo} from './coreRepo.js';
 
 const versioningModule = {};
 
@@ -86,7 +87,7 @@ async function convertTagOrNumberToVersionHash(version) {
 
 versioningModule.restore = async (handle, version) => {
 	const diffFromNewToOld = await versioningModule.diffFromNewToOld(handle, version);
-	handle.change((doc) => {
+	coreRepo.change(handle, (doc) => {
 		AutomergeCore.applyPatches(doc, diffFromNewToOld);
 	});
 }
@@ -95,7 +96,7 @@ versioningModule.restore = async (handle, version) => {
 
 Object.defineProperty(globalObject.publicObject, 'tag', {
 	value: async (tag) => {
-		await automerge.rootHandle.change(doc => {
+		await coreRepo.change(automerge.rootHandle, doc => {
 			if (!doc.meta.tags) doc.meta.tags = {};
 			doc.meta.tags[tag] = {
 				contentDocId: automerge.contentHandle.documentId,
@@ -120,9 +121,9 @@ async function archiveHistory() {
 		console.log("Archiving aborted");
 		return;
 	}
-	let newContentHandle = automerge.repo.create();
+	let newContentHandle = await automerge.repo.create();
 	let currentContentDoc = await automerge.contentHandle.doc();
-	await newContentHandle.change(doc => {
+	await coreRepo.change(newContentHandle, doc => {
 		// Copy over all properties from the source doc
 		for (const key in currentContentDoc) {
 			doc[key] = structuredClone(currentContentDoc[key]);
@@ -130,7 +131,7 @@ async function archiveHistory() {
 	});
 	let rootDocHeads = automerge.rootHandle.heads();
 	let contentDocHeads = newContentHandle.heads();
-	await automerge.rootHandle.change(doc => {
+	await coreRepo.change(automerge.rootHandle, doc => {
 		if (!doc.meta.archive) doc.meta.archive = [];
 		doc.meta.archive.push({
 			contentDoc: automerge.contentHandle.documentId,
@@ -173,9 +174,9 @@ versioningModule.copy = async (options = {local: false, version: undefined}) => 
 		sourceDoc = await automerge.contentHandle.doc();
 	}
 	if (rootDoc.content) {
-		let newRootHandle = automerge.repo.create();
-		let newContentHandle = automerge.repo.create(structuredClone(sourceDoc));
-		await newRootHandle.change(doc => {
+		let newRootHandle = await automerge.repo.create();
+		let newContentHandle = await automerge.repo.create(structuredClone(sourceDoc));
+		await coreRepo.change(newRootHandle, doc => {
 			doc.content = newContentHandle.documentId;
 			let meta = JSON.parse(JSON.stringify(rootDoc.meta));
 			meta.tags = {}; // Remove old tagged versions
@@ -186,8 +187,8 @@ versioningModule.copy = async (options = {local: false, version: undefined}) => 
 		});
 		return newRootHandle;
 	} else {
-		let newContentHandle = automerge.repo.create();
-		await newContentHandle.change(doc => {
+		let newContentHandle = await automerge.repo.create();
+		await coreRepo.change(newContentHandle, doc => {
 			// Copy over all properties from the source doc
 			for (const key in sourceDoc) {
 				doc[key] = structuredClone(sourceDoc[key]);
@@ -227,12 +228,12 @@ Object.defineProperty(globalObject.publicObject, 'copy', {
  */
 versioningModule.clone = async () => {
 	const rootDoc = await automerge.rootHandle.doc()
-	let clonedContentHandle = automerge.repo.clone(automerge.contentHandle);
+	let clonedContentHandle = await automerge.repo.clone(automerge.contentHandle);
 	if (!rootDoc.content) {
 		return clonedContentHandle;
 	}
-	let rootHandle = automerge.repo.create();
-	await rootHandle.change(doc => {
+	let rootHandle = await automerge.repo.create();
+	await coreRepo.change(rootHandle, doc => {
 		doc.content = clonedContentHandle.documentId;
 		doc.meta = JSON.parse(JSON.stringify(rootDoc.meta));
 	});

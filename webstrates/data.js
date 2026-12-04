@@ -1,6 +1,7 @@
 import { globalObject } from './globalObject.js';
 import { coreEvents } from './coreEvents.js';
 import { coreDocument } from './coreDocument';
+import {coreRepo} from './coreRepo.js';
 
 const publicObject = {};
 Object.defineProperty(globalObject.publicObject, 'data', {
@@ -92,7 +93,7 @@ function content() {
 
 function updateContent(data) {
 	coreDocument.localDataUpdates = true;
-	automerge.contentHandle.change((doc) => {
+	coreRepo.change(automerge.contentHandle, (doc) => {
 		doc.data = data;
 	});
 	coreDocument.localDataUpdates = false;
@@ -101,7 +102,7 @@ function updateContent(data) {
 
 function clear() {
 	coreDocument.localDataUpdates = true;
-	automerge.contentHandle.change((doc => {
+	coreRepo.change(automerge.contentHandle, (doc => {
 		doc.data = {};
 	}));
 	coreDocument.localDataUpdates = false;
@@ -110,7 +111,7 @@ function clear() {
 
 function update(changeFunc) {
 	coreDocument.localDataUpdates = true;
-	automerge.contentHandle.change((doc => {
+	coreRepo.change(automerge.contentHandle, (doc => {
 		changeFunc(doc.data);
 	}));
 	coreDocument.localDataUpdates = false;
@@ -137,7 +138,7 @@ function setItem(key, value) {
 
 function deleteItem(key) {
 	coreDocument.localDataUpdates = true;
-	automerge.contentHandle.change((doc => {
+	coreRepo.change(automerge.contentHandle, (doc => {
 		if (typeof doc.data != 'object') {
 			console.warn('Data is not an object. Cannot delete item.');
 			return;

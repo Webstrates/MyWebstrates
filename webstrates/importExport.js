@@ -4,6 +4,7 @@ import * as parse5 from "parse5";
 import {jsonmlAdapter} from "./jsonml-adapter";
 import mime from "mime";
 import jsonmlTools from "jsonml-tools";
+import {coreRepo} from './coreRepo.js';
 
 Object.defineProperty(globalObject.publicObject, 'saveToZip', {
 	get: () => saveToZip,
@@ -47,13 +48,13 @@ async function migrate() {
 		console.warn("Webstrate already migrated, aborting");
 		return;
 	}
-	await contentHandle.change(d => {
+	await coreRepo.change(contentHandle, d => {
 		if (automerge.rootDoc.assets) d.assets = JSON.parse(JSON.stringify(automerge.rootDoc.assets));
 		if (automerge.rootDoc.cache) d.cache = JSON.parse(JSON.stringify(automerge.rootDoc.cache));
 		if (automerge.rootDoc.data) d.data = JSON.parse(JSON.stringify(automerge.rootDoc.data));
 		if (automerge.rootDoc.dom) d.dom = JSON.parse(JSON.stringify(automerge.rootDoc.dom));
 	});
-	await automerge.rootHandle.change(d => {
+	await coreRepo.change(automerge.rootHandle, d => {
 		d.content = contentHandle.documentId;
 		delete d.assets;
 		delete d.cache;
@@ -196,17 +197,17 @@ async function loadFromZip() {
 				}
 			}
 			if (contentHandle) {
-				await contentHandle.change(d => {
+				await coreRepo.change(contentHandle, d => {
 					d.assets = assets
 					d.cache = JSON.parse(JSON.stringify(cache));
 				});
 				if (rootDoc.content) {
-					await rootHandle.change(d => {
+					await coreRepo.change(rootHandle, d => {
 						d.content = contentHandle.documentId;
 					});
 				}
 			} else {
-				await rootHandle.change(d => {
+				await coreRepo.change(rootHandle, d => {
 					d.assets = assets
 					d.cache = JSON.parse(JSON.stringify(cache));
 				});
@@ -264,9 +265,9 @@ async function importFromZip() {
 				} else if (entry.filename !== "index.html") { // It's an asset
 					let blob = await entry.getData(new BlobWriter());
 					let binaryData = new Uint8Array(await blob.arrayBuffer());
-					let assetHandle = automerge.repo.create();
+					let assetHandle = await automerge.repo.create();
 					let mimeType = mime.getType(entry.filename);
-					await assetHandle.change(d => {
+					await coreRepo.change(assetHandle, d => {
 						d.data = binaryData;
 						d.mimetype = mimeType;
 						d.fileName = entry.filename;
@@ -278,12 +279,12 @@ async function importFromZip() {
 			}
 			let rootHandle = await automerge.repo.create()
 			let contentHandle = await automerge.repo.create();
-			await contentHandle.change(d => {
+			await coreRepo.change(contentHandle, d => {
 				d.assets = assets;
 				d.data = data;
 				d.dom = jsonML;
 			});
-			await rootHandle.change(d => {
+			await coreRepo.change(rootHandle, d => {
 				d.content = contentHandle.documentId;
 				d.meta = meta;
 			})
