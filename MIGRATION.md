@@ -1,11 +1,100 @@
 # Migration plan: Automerge Repo 3 (beta) + Subduction
 
-Status: **Phase 0 in progress**: spike tests in `spike/` (see §9) · Branch: `repo-update` · Written: 2026-12-04
+Status: **Migrated on branch `repo-update`** (not merged, not deployed). See "Where things stand" below · Written: 2026-12-04
 
 This document plans the move of MyWebstrates from `@automerge/automerge-repo` 2.x with
 first-party network/storage adapters to `@automerge/automerge-repo` **3.0.0-beta.0** on the
 **Subduction** backend. Items marked **[verify]** are assumptions read from the published
 type declarations and READMEs that must be confirmed in the Phase 0 spike before relying on them.
+
+---
+
+## Where things stand (2026-12-04)
+
+The app runs on automerge-repo 3.0.0-beta.0 + Subduction (`21932de` and later). Everything
+below the "Where things stand" section is the original plan, with Phase 0 findings in §9.
+
+**Tests.** `npm test` (50 unit tests) and `npm run test:functional` (16 suites, 147 tests, Chrome)
+pass. Some suites need extra setup and are skipped without it:
+
+| Suite | Needs |
+|---|---|
+| `bigStrate.test.js` | `test/data/2Hza8abPssx369KMRPs6ZASnJQo3.zip` (not committed) |
+| `storageMigration.test.js` | a v2 build: `scripts/buildV2Dist.sh` (builds `main` into `.cache/v2-dist`) |
+| `federation.test.js` | `SUBDUCTION_BIN=/path/to/subduction` (CLI **0.22.0**, see §9) |
+
+`clientsAndSignaling.test.js` also passes unchanged against the v2 build, so presence and
+signaling behave the same as before.
+
+**Decisions taken** (from the plan, see the commits for details):
+
+- **Storage:** Option D. Every context opens the same Subduction IndexedDB database, and
+  pages connect to the service worker over a MessagePort and wait for that connection before
+  any lookup.
+- **Service worker:** a persistent WebCrypto identity. It only *announces* documents to the
+  pages it serves, not to sync servers (as v2's `sharePolicy` did): it holds every strate's
+  documents, and those must not leak to another strate's server. Pages announce to everyone.
+- **SW lifetime:** pages send a heartbeat every 2 s, which keeps the SW alive and detects
+  restarts (pages then reconnect). The SW closes page connections it has not heard from for
+  30 s.
+- **Local data migration:** the SW migrates the v2 IndexedDB once, before it serves pages
+  (`webstrates/storageMigration.js`), and keeps the v2 database. If it migrated on this
+  start, it reloads pages still running the v2 app after activating, then migrates once
+  more to catch what they wrote in between.
+- **Identity:** `clientId` is `repo.id` (a UUID per page). Message senders come from
+  `originId`.
+- **Sync servers:** started and stopped at runtime by `coreRepo.createSyncServers`.
+  `removeSyncServer` now really disconnects. Loopback hosts use `ws://`, everything else
+  `wss://`.
+- **Writes:** each delivery of DOM mutation records is saved as **one** change (see
+  Performance). `coreRepo.change` is re-entrant per document: a change made during another
+  change of the same document joins it.
+- **P2P:** WebRTC data channels are Subduction transports (`p2p/webrtcTransport.js`). Only
+  checked to load; P2P was never reliable (see Open).
+
+**Performance** (the large strate, Chrome, 3 runs each; `bigStrate.test.js`):
+
+| | v2 | v3 |
+|---|---|---|
+| Import (`loadFromZip`) + first load | 3.0–3.2 s | 4.7 s |
+| Second page load | 8.0–8.6 s | 9.0–9.6 s |
+| Edit latency A→B / B→A | 53 / 103 ms | 52 / 54 ms |
+| 200 DOM edits in one go, until on the other page | 75–86 ms | 53–54 ms (450 ms before batching) |
+| Reload | ~2.5 s | 2.9–3.1 s |
+| Upgrade from v2 + migration + first load | — | ~8 s |
+| Bundles: `automerge.js` / `service-worker.js` | 4.3 / 5.2 MB | 8.0 / 8.9 MB (2.7 / 2.9 MB gzip) |
+
+Every Automerge change is a separately signed, stored and synced commit in v3 (~2 ms each).
+Batching DOM ops per mutation delivery removed that cost for the DOM. Code that makes many
+`webstrate.data` or handle changes in a loop still pays it.
+
+**Bugs found and fixed on the way**, some already present on `main`:
+`syncServerAdded` never fired and only the first federation connected; the SW hung on an
+unreachable sync server; renamed build chunks silently broke the SW install;
+`copy({version})` always threw; strate code could not import `@automerge/automerge-repo`;
+failed writes were silent (now `databaseError` / `editingError`); `CACHE_NAME` would have
+made the upgrade keep serving v2 files.
+
+**Open before this can ship:**
+
+1. **Sync servers (§4.6).** v2 servers (e.g. `sync.webstrates.net`) cannot talk to this
+   version, so federated strates stop syncing until each server runs `subduction_cli`
+   (0.22.0 for `@automerge/subduction` 0.27.0, with `--service-name <public host>`
+   behind TLS). Existing server-side data has to be moved, e.g. a client with the v2 data
+   federates it to the new server, or a one-off export/import.
+2. **automerge-repo 3 is beta.** Pin, follow the changelog, and rerun the suites (and
+   `spike/`) on each new beta.
+3. **Browsers.** Only Chrome is tested. Firefox here is 127 (mid-2024, older than module
+   service worker support and too old for current Puppeteer); Safari needs
+   `sudo safaridriver --enable`.
+4. **No recovery after a failed DOM write.** The page's DOM and the document diverge until
+   reload (`databaseErrors.test.js`, `test.fails`). In v3 a storage failure also makes the
+   document refuse further local edits.
+5. **P2P lookups.** A node only forwards lookups over connections it opened itself, and the
+   P2P page connects *to* the SW, so the SW does not find documents through the P2P page.
+   Reversing that connection's direction should fix it; untested, and P2P was flaky before.
+6. **Ops outside a mutation delivery** (e.g. `op-throttle`) and `webstrate.data` loops are
+   still one change each.
 
 ---
 
