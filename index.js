@@ -16,7 +16,7 @@ import {coreMutation} from './webstrates/coreMutation.js';
 import {coreOpCreator} from './webstrates/coreOpCreator.js';
 import {coreDocument} from './webstrates/coreDocument.js';
 import {coreOpApplier} from './webstrates/coreOpApplier.js';
-import {coreAssets} from './webstrates/coreAssets.js';
+import './webstrates/coreAssets.js';
 import {coreUtils} from './webstrates/coreUtils.js';
 import {corePathTree} from "./webstrates/corePathTree.js";
 import {coreJsonML} from "./webstrates/coreJsonML";
@@ -25,17 +25,17 @@ import * as setimmediate from "setimmediate";
 import {globalObject} from "./webstrates/globalObject.js";
 import {loadedEvent} from "./webstrates/loadedEvent.js";
 import {protectedMode} from "./webstrates/protectedMode";
-import {domEvents} from "./webstrates/domEvents";
-import {transclusionEvent} from "./webstrates/transclusionEvent";
+import "./webstrates/domEvents";
+import "./webstrates/transclusionEvent";
 import {signaling} from "./webstrates/signaling";
-import {clientManager} from "./webstrates/clientManager";
+import "./webstrates/clientManager";
 import {userObject} from "./webstrates/userObject";
-import {data} from "./webstrates/data";
-import {peerHandler} from "./webstrates/peerHandler";
-import {coreVersioning} from "./webstrates/coreVersioning";
-import {cache} from "./webstrates/cache"
-import {importMap} from "./webstrates/importMap"
-import {importExport} from "./webstrates/importExport"
+import "./webstrates/data";
+import "./webstrates/peerHandler";
+import "./webstrates/coreVersioning";
+import "./webstrates/cache";
+import "./webstrates/importMap";
+import "./webstrates/importExport";
 import {signalStream} from "./webstrates/signalStream";
 import {cookies} from "./webstrates/cookies";
 import {databaseErrors} from "./webstrates/databaseErrors";

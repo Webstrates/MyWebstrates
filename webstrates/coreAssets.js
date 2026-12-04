@@ -1,7 +1,6 @@
 'use strict';
 import { coreEvents } from './coreEvents.js';
 import { coreUtils } from './coreUtils.js';
-import { coreAssets } from './coreAssets.js';
 import { globalObject } from './globalObject.js';
 import { coreDocument } from './coreDocument.js';
 import {coreRepo} from './coreRepo.js';
