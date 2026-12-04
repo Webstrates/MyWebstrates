@@ -169,7 +169,8 @@ versioningModule.copy = async (options = {local: false, version: undefined}) => 
 
 	if (options.version) {
 		const version = await convertTagOrNumberToVersionHash(options.version);
-		sourceDoc = automerge.contentHandle.view([version]);
+		// view() returns a handle on the old version, not the document itself.
+		sourceDoc = automerge.contentHandle.view([version]).doc();
 	} else {
 		sourceDoc = await automerge.contentHandle.doc();
 	}

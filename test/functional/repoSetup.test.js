@@ -58,3 +58,19 @@ test('removing a sync server fires syncServerRemoved and drops it from the list'
 	expect(await waitForFunction(pageA, () => window.__removed.length > 0)).toBe(true);
 	expect(await pageA.evaluate(() => webstrate.getSyncServers())).not.toContain('localhost:1');
 });
+
+test('strate code can import the Automerge packages through the import map', async () => {
+	// A string, so the test runner does not rewrite import() before it reaches the page.
+	const result = await pageA.evaluate(`(async () => {
+		const repoModule = await import('@automerge/automerge-repo');
+		const core = await import('@automerge/automerge');
+		const doc = core.from({ answer: 42 });
+		return {
+			sameRepoClass: repoModule.Repo === automerge.repo.constructor,
+			validUrl: repoModule.isValidAutomergeUrl(automerge.rootHandle.url),
+			fromWorks: doc.answer === 42,
+			heads: core.getHeads(automerge.contentHandle.doc()).length > 0,
+		};
+	})()`);
+	expect(result).toEqual({ sameRepoClass: true, validUrl: true, fromWorks: true, heads: true });
+});

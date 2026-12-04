@@ -421,14 +421,14 @@ async function handleStrateMatch(event, match) {
 	let rootDoc = rootDocHandle?.doc();
 	// To make it possible to import automerge and automerge-repo we need to add them to the importMap
 	// If a user imports them, we want to make sure they get the same instance as running in the client
-	let automergeRepoExports = '';
-	for (let key in AutomergeRepo) {
-		automergeRepoExports += `export const ${key} = Automerge.${key};\n`;
-	}
-	let automergeCoreExports = '';
-	for (let key in Automerge) {
-		automergeCoreExports += `export const ${key} = AutomergeCore.${key};\n`;
-	}
+	// Through globalThis: one of the exports is itself called Automerge, and
+	// `export const Automerge = Automerge.Automerge` would refer to itself.
+	const reexports = (namespace, global) => Object.keys(namespace)
+		.filter((key) => /^[A-Za-z_$][\w$]*$/.test(key) && key !== 'default')
+		.map((key) => `export const ${key} = globalThis.${global}.${key};\n`)
+		.join('');
+	let automergeRepoExports = reexports(AutomergeRepo, 'Automerge');
+	let automergeCoreExports = reexports(Automerge, 'AutomergeCore');
 
 	let importMap = rootDoc && rootDoc.meta && rootDoc.meta.importMap ? rootDoc.meta.importMap : {imports:{}};
 	importMap.imports["@automerge/automerge"] = "data:application/javascript;charset=utf-8," + encodeURIComponent(automergeCoreExports);

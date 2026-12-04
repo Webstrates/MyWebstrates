@@ -1,0 +1,64 @@
+'use strict';
+
+// webstrate.version, versionHash, tag(), tags and restore(): built on the document history
+// (handle.history(), heads(), diff()), whose shapes automerge-repo 3 had to keep.
+
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import { twoPagesOnNewStrate, waitForFunction } from './harness.js';
+
+let env, pageA, pageB, versionOne, hashOne;
+
+const title = (page) => page.evaluate(() => document.getElementById('title')?.textContent);
+
+beforeAll(async () => {
+	({ env, pageA, pageB } = await twoPagesOnNewStrate());
+	await pageA.evaluate(() => (document.body.innerHTML = '<h1 id="title">one</h1>'));
+	await waitForFunction(pageB, () => document.getElementById('title')?.textContent === 'one');
+});
+
+afterAll(async () => {
+	await env?.stop();
+});
+
+test('version and versionHash describe the current version', async () => {
+	versionOne = await pageA.evaluate(() => webstrate.version);
+	hashOne = await pageA.evaluate(() => webstrate.versionHash);
+	expect(versionOne).toBeGreaterThan(0);
+	expect(typeof hashOne).toBe('string');
+	expect(await pageB.evaluate(() => webstrate.versionHash)).toBe(hashOne);
+});
+
+test('tag() records the current version', async () => {
+	await pageA.evaluate(() => webstrate.tag('first'));
+	expect(await waitForFunction(pageB, () => webstrate.tags?.first, 5000)).toBe(true);
+	expect(await pageB.evaluate(() => webstrate.tags.first.versionHash)).toBe(hashOne);
+});
+
+test('editing increases the version', async () => {
+	await pageA.evaluate(() => (document.getElementById('title').textContent = 'two'));
+	expect(await waitForFunction(pageB, () => document.getElementById('title')?.textContent === 'two', 5000)).toBe(true);
+	expect(await pageA.evaluate(() => webstrate.version)).toBeGreaterThan(versionOne);
+	expect(await pageA.evaluate(() => webstrate.versionHash)).not.toBe(hashOne);
+});
+
+test('restore() by tag brings back the tagged content on all pages', async () => {
+	await pageA.evaluate(() => webstrate.restore('first'));
+	expect(await waitForFunction(pageA, () => document.getElementById('title')?.textContent === 'one', 5000)).toBe(true);
+	expect(await waitForFunction(pageB, () => document.getElementById('title')?.textContent === 'one', 5000)).toBe(true);
+});
+
+test('restore() by version number works too', async () => {
+	await pageA.evaluate(() => (document.getElementById('title').textContent = 'three'));
+	expect(await waitForFunction(pageB, () => document.getElementById('title')?.textContent === 'three', 5000)).toBe(true);
+	await pageB.evaluate((v) => webstrate.restore(v), versionOne);
+	expect(await waitForFunction(pageA, () => document.getElementById('title')?.textContent === 'one', 5000)).toBe(true);
+	expect(await title(pageB)).toBe('one');
+});
+
+test('copy() of an older version has that version’s content', async () => {
+	await pageA.evaluate(() => (document.getElementById('title').textContent = 'four'));
+	const copyId = await pageA.evaluate(async () => (await webstrate.copy({ version: 'first', openInNewTab: false })).documentId);
+	const copy = await env.openStrate(`${env.origin}/s/${copyId}/`, 'copy');
+	expect(await title(copy)).toBe('one');
+	await copy.close();
+});

@@ -88,6 +88,26 @@ describe.skipIf(!existsSync(ZIP))('big strate', () => {
 		expect(await pageA.evaluate(() => webstrate.isProtected)).toBe(true);
 	});
 
+	test('assets are served through the service worker', async () => {
+		const fetched = await pageA.evaluate(async (base) => {
+			const get = async (name) => {
+				const response = await fetch(base + name);
+				return { status: response.status, bytes: (await response.arrayBuffer()).byteLength, type: response.headers.get('content-type') };
+			};
+			return {
+				favicon: await get('favicon.ico'),
+				manifest: await get('manifest.json'),
+				largeZip: await get('avatar-models.zip'),
+				zipListing: (await fetch(base + 'avatar-models.zip?dir')).status,
+			};
+		}, url.endsWith('/') ? url : url + '/');
+		results.metrics.assets = fetched;
+		expect(fetched.favicon).toMatchObject({ status: 200, bytes: 15406 });
+		expect(fetched.manifest).toMatchObject({ status: 200, bytes: 800 });
+		expect(fetched.largeZip).toMatchObject({ status: 200, bytes: 4649231 });
+		expect(fetched.zipListing).toBe(200);
+	}, 60000);
+
 	test('a second page loads the same DOM', async () => {
 		pageB = await timed('secondPageLoad', () => env.openStrate(url, 'B'));
 		const a = await documentState(pageA);
