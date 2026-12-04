@@ -1,22 +1,34 @@
 'use strict';
 
 // The one place that knows how Automerge repos are set up: WASM initialisation, storage,
-// the tab <-> service worker channel and sync server connections. Used by the page (index.js),
-// the service worker and the P2P setup page. See MIGRATION.md: the automerge-repo 3 migration
-// replaces the internals of this module.
+// the page <-> service worker channel and sync server connections. Used by the page (index.js),
+// the service worker and the P2P setup page.
+//
+// automerge-repo 3 on the Subduction backend (MIGRATION.md). Every context (pages, the service
+// worker, the P2P page) opens the same IndexedDB database and pages also connect to the
+// service worker over a MessagePort (MIGRATION.md §4.1, Option D).
 
-import { automergeWasmBase64 } from "@automerge/automerge/automerge.wasm.base64";
 import * as AutomergeRepo from "@automerge/automerge-repo/slim";
-import { IndexedDBStorageAdapter } from "@automerge/automerge-repo-storage-indexeddb";
-import { BrowserWebSocketClientAdapter } from "@automerge/automerge-repo-network-websocket";
-import { MessageChannelNetworkAdapter } from "@automerge/automerge-repo-network-messagechannel";
+import { automergeWasmBase64 } from "@automerge/automerge/automerge.wasm.base64";
+import { initSync as initializeSubduction, createMemorySigner, createWebCryptoSigner } from "@automerge/subduction/slim";
+import { wasmBase64 as subductionWasmBase64 } from "@automerge/subduction/wasm-base64";
+import { SubductionBackend, syncRule, syncAll } from "@automerge/automerge-repo-subduction";
+import { IndexedDBStorageAdapter } from "@automerge/automerge-repo-subduction-storage-indexeddb";
+import { WebSocketNetworkAdapter } from "@automerge/automerge-repo-subduction-network-websocket";
+import { messagePortTransport } from "./messagePortTransport.js";
 
 const coreRepoModule = {};
 
+const SERVICE_WORKER = "mywebstrates-sw";
 const DEFAULT_CONNECT_TIMEOUT = 10000;
+const HEARTBEAT_INTERVAL = 2000;
+// A page connection the service worker has not heard from for this long is closed.
+const PAGE_CONNECTION_TIMEOUT = 30000;
 
-/** The automerge-repo namespace (Repo, NetworkAdapter, Automerge, ...). */
+/** The automerge-repo namespace (Repo, Automerge, splice, ...). */
 coreRepoModule.AutomergeRepo = AutomergeRepo;
+
+const backends = new WeakMap(); // repo -> SubductionBackend
 
 const writeErrorListeners = new Set();
 
@@ -42,11 +54,11 @@ coreRepoModule.addWriteErrorListener = (listener) => {
 /**
  * Changes a document. Use this instead of handle.change() everywhere.
  *
- * Always returns a Promise: automerge-repo 3's change() is asynchronous and can fail after it
- * returns (e.g. on a storage error), while 2's is synchronous. Failures are reported to the
- * write-error listeners. A synchronous failure is rethrown, as before; an asynchronous one
- * rejects the returned promise, which is marked handled so fire-and-forget callers do not
- * cause unhandled rejections.
+ * Returns automerge-repo's Promise, which resolves once the change is stored locally and can
+ * reject later (e.g. on a storage error; the document then refuses further local edits).
+ * Failures are reported to the write-error listeners. A synchronous failure (e.g. the change
+ * function throws) is rethrown; an asynchronous one rejects the returned promise, which is
+ * marked handled so fire-and-forget callers do not cause unhandled rejections.
  * @param {DocHandle} handle
  * @param {(doc) => void} changeFn
  * @param {object} [context] Passed to write-error listeners, e.g. { ops } for DOM edits.
@@ -65,49 +77,179 @@ coreRepoModule.change = (handle, changeFn, context) => {
 	return promise;
 };
 
+const base64ToBytes = (base64) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+
+let wasmInitialized;
+/** Initialises the Automerge and Subduction WASM engines (once per context). */
+coreRepoModule.initializeWasm = () => {
+	wasmInitialized ??= (async () => {
+		await AutomergeRepo.initializeBase64Wasm(automergeWasmBase64);
+		initializeSubduction({ module: base64ToBytes(subductionWasmBase64) });
+	})();
+	return wasmInitialized;
+};
+
 /**
- * Initialises Automerge's WASM and creates a repo stored in IndexedDB.
+ * Creates the repo of a context.
  * @param {object} options
- * @param {string} options.peerIdPrefix Prefix of the random peer ID, e.g. "service-worker". Other
- * peers' share policies match on it.
- * @param {(peerId: string) => Promise<boolean>} options.sharePolicy Which peers we announce
- * documents to.
+ * @param {"page"|"service-worker"|"p2p"} options.role
+ * @param {(repo) => Promise<void>} [options.beforeReady] Runs before the repo is returned
+ * (the service worker migrates automerge-repo 2 data here).
  * @returns {Promise<AutomergeRepo.Repo>}
  */
-coreRepoModule.createRepo = async ({ peerIdPrefix, sharePolicy }) => {
-	await AutomergeRepo.initializeBase64Wasm(automergeWasmBase64);
-	return new AutomergeRepo.Repo({
+coreRepoModule.createRepo = async ({ role, beforeReady }) => {
+	await coreRepoModule.initializeWasm();
+	let signer;
+	if (role === "service-worker") {
+		// A persistent identity, so the service worker keeps its peer ID across restarts.
+		try {
+			signer = await createWebCryptoSigner();
+		} catch (error) {
+			console.warn("No persistent WebCrypto signer, using an in-memory identity", error);
+		}
+	}
+	signer ??= createMemorySigner();
+
+	// The service worker answers everyone but only starts syncing documents with the pages it
+	// serves, not with sync servers (as with automerge-repo 2's sharePolicy): it holds the
+	// documents of every strate, and those must not leak to another strate's sync server.
+	const announceTo = new Map(); // peerId -> settable rule
+	const ruleFor = (peerId) => {
+		if (!announceTo.has(peerId)) announceTo.set(peerId, syncRule({ access: true, announce: false }));
+		return announceTo.get(peerId);
+	};
+	const syncPolicy = role === "service-worker" ? (documentId, peerId) => ruleFor(peerId) : undefined;
+
+	const backend = new SubductionBackend({
 		storage: new IndexedDBStorageAdapter(),
-		network: [],
-		peerId: `${peerIdPrefix}-${Math.round(Math.random() * 1000000)}`,
-		sharePolicy,
+		signer,
+		...(syncPolicy ? { syncPolicy } : {}),
+	});
+	const repo = new AutomergeRepo.Repo({ backend });
+	backends.set(repo, { backend, announceToPeer: (peerId) => ruleFor(peerId).set(syncAll) });
+	if (beforeReady) await beforeReady(repo);
+	return repo;
+};
+
+/**
+ * Connects another Subduction transport (e.g. a WebRTC data channel) to the repo. One side
+ * connects, the other accepts. Resolves to the remote peer ID.
+ */
+coreRepoModule.connectTransport = (repo, transport, { accept = false, serviceName }) => {
+	const { backend, announceToPeer } = backends.get(repo);
+	const connecting = accept
+		? backend.acceptConnection(transport, { serviceName })
+		: backend.addConnection(transport, { serviceName });
+	return connecting.then((peerId) => {
+		announceToPeer(peerId);
+		return peerId;
 	});
 };
 
+/** The repo's backend peer ID (hex verifying key). */
+coreRepoModule.peerIdOf = (repo) => backends.get(repo).backend.peerId;
+
 /**
- * Page side of the tab <-> service worker channel: sends one end of a MessageChannel to the
- * controlling service worker and syncs the repo over the other.
- * @returns {boolean} false if no service worker controls the page.
+ * Page side of the page <-> service worker channel. Connects over a MessageChannel and keeps
+ * the connection alive: browsers stop idle service workers, after which the port silently goes
+ * dead. A heartbeat keeps the service worker running while the page is open and detects a
+ * restart (new boot ID), upon which the page reconnects.
+ * @returns {Promise<boolean>} false if no service worker controls the page.
  */
-coreRepoModule.connectToServiceWorker = (repo) => {
+coreRepoModule.connectToServiceWorker = async (repo, { timeout = DEFAULT_CONNECT_TIMEOUT } = {}) => {
 	if (!navigator.serviceWorker.controller) return false;
-	const messageChannel = new MessageChannel();
-	repo.networkSubsystem.addNetworkAdapter(new MessageChannelNetworkAdapter(messageChannel.port1));
-	navigator.serviceWorker.controller.postMessage({ type: "INIT_PORT" }, [messageChannel.port2]);
+	const { backend } = backends.get(repo);
+	let bootId;
+
+	const connect = async () => {
+		const channel = new MessageChannel();
+		const transport = new messagePortTransport.MessagePortTransport(channel.port1);
+		navigator.serviceWorker.controller.postMessage({ type: "INIT_PORT", repoId: repo.id }, [channel.port2]);
+		let timer;
+		try {
+			await Promise.race([
+				backend.addConnection(transport, { serviceName: SERVICE_WORKER }),
+				new Promise((_, reject) => {
+					timer = setTimeout(() => reject(new Error("Service worker did not accept the connection")), timeout);
+				}),
+			]);
+		} finally {
+			clearTimeout(timer);
+		}
+	};
+
+	navigator.serviceWorker.addEventListener("message", (event) => {
+		if (event.data?.type !== "HEARTBEAT") return;
+		if (bootId && event.data.bootId !== bootId) {
+			console.log("Service worker restarted, reconnecting");
+			connect().catch((error) => console.error("Reconnecting to the service worker failed", error));
+		}
+		bootId = event.data.bootId;
+	});
+	const beat = () => navigator.serviceWorker.controller?.postMessage({ type: "HEARTBEAT", repoId: repo.id });
+	setInterval(beat, HEARTBEAT_INTERVAL);
+	// A new controller (service worker update) also needs a new connection.
+	navigator.serviceWorker.addEventListener("controllerchange", () => {
+		bootId = undefined;
+		connect().catch((error) => console.error("Connecting to the new service worker failed", error));
+	});
+
+	await connect();
+	beat();
 	return true;
 };
 
-/** Service worker side of the tab <-> service worker channel (the INIT_PORT message). */
-coreRepoModule.acceptClientPort = (repo, port) => {
-	repo.networkSubsystem.addNetworkAdapter(new MessageChannelNetworkAdapter(port, { useWeakRef: true }));
+/**
+ * Service worker side of the page <-> service worker channel: handles INIT_PORT and HEARTBEAT
+ * messages. Returns true if the message was one of these.
+ */
+coreRepoModule.createServiceWorkerChannel = (repoPromise) => {
+	const bootId = crypto.randomUUID();
+	const pages = new Map(); // repoId -> { transport, lastSeen }
+
+	setInterval(() => {
+		const now = Date.now();
+		for (const [repoId, page] of pages) {
+			if (now - page.lastSeen > PAGE_CONNECTION_TIMEOUT) {
+				pages.delete(repoId);
+				page.transport.disconnect();
+			}
+		}
+	}, PAGE_CONNECTION_TIMEOUT / 2);
+
+	return {
+		handleMessage(event) {
+			const { type, repoId } = event.data ?? {};
+			if (type === "INIT_PORT") {
+				const transport = new messagePortTransport.MessagePortTransport(event.ports[0]);
+				pages.get(repoId)?.transport.disconnect();
+				pages.set(repoId, { transport, lastSeen: Date.now() });
+				event.waitUntil?.((async () => {
+					const repo = await repoPromise;
+					const { backend, announceToPeer } = backends.get(repo);
+					const peerId = await backend.acceptConnection(transport, { serviceName: SERVICE_WORKER });
+					announceToPeer(peerId);
+				})().catch((error) => console.error("Accepting a page connection failed", error)));
+				return true;
+			}
+			if (type === "HEARTBEAT") {
+				const page = pages.get(repoId);
+				if (page) page.lastSeen = Date.now();
+				event.source?.postMessage({ type: "HEARTBEAT", bootId });
+				return true;
+			}
+			return false;
+		},
+	};
 };
 
 /**
- * Manages a repo's sync server connections.
+ * Manages a repo's sync server connections. The Subduction backend only takes network adapters
+ * at construction, so adapters are started and stopped here.
  * @param {AutomergeRepo.Repo|Promise<AutomergeRepo.Repo>} repo
  */
 coreRepoModule.createSyncServers = (repo, { connectTimeout = DEFAULT_CONNECT_TIMEOUT } = {}) => {
-	const servers = new Map(); // uri -> Promise<boolean> (connected)
+	const servers = new Map(); // uri -> { adapter, connected: Promise<boolean> }
 
 	return {
 		/**
@@ -117,29 +259,34 @@ coreRepoModule.createSyncServers = (repo, { connectTimeout = DEFAULT_CONNECT_TIM
 		 */
 		add(uri) {
 			if (!servers.has(uri)) {
-				servers.set(uri, (async () => {
-					const adapter = new BrowserWebSocketClientAdapter(uri);
-					const connected = new Promise((resolve) => adapter.once("peer-candidate", () => resolve(true)));
-					(await repo).networkSubsystem.addNetworkAdapter(adapter);
+				const adapter = new WebSocketNetworkAdapter(uri, { connectTimeoutMilliseconds: connectTimeout });
+				const connected = (async () => {
+					const { backend } = backends.get(await repo);
+					// start() settles after the first attempt; retries continue regardless.
+					adapter.start((transport, audience) => backend.addConnection(transport, audience)).catch(() => {});
 					let timer;
-					const timedOut = new Promise((resolve) => {
-						timer = setTimeout(() => resolve(false), connectTimeout);
-					});
-					const result = await Promise.race([connected, timedOut]);
+					const result = await Promise.race([
+						adapter.connected().then(() => true, () => false),
+						new Promise((resolve) => {
+							timer = setTimeout(() => resolve(false), connectTimeout);
+						}),
+					]);
 					clearTimeout(timer);
 					if (!result) console.warn(`Sync server ${uri} not connected after ${connectTimeout}ms, still retrying`);
 					return result;
-				})());
+				})();
+				servers.set(uri, { adapter, connected });
 			}
-			return servers.get(uri);
+			return servers.get(uri).connected;
 		},
 
-		/**
-		 * Forgets a sync server. automerge-repo 2 has no way to remove a network adapter, so the
-		 * connection itself stays open until the page or service worker is closed.
-		 */
+		/** Disconnects from a sync server and stops retrying. */
 		remove(uri) {
-			return servers.delete(uri);
+			const server = servers.get(uri);
+			if (!server) return false;
+			servers.delete(uri);
+			server.adapter.stop().catch((error) => console.error(`Disconnecting from ${uri} failed`, error));
+			return true;
 		},
 
 		has(uri) {

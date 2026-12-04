@@ -1,5 +1,6 @@
 import {coreRepo} from "./webstrates/coreRepo";
 import {FILES_TO_CACHE} from "./filesToCache.js";
+import {storageMigration} from "./webstrates/storageMigration.js";
 import { ZipReader, BlobReader, BlobWriter, TextWriter } from "@zip.js/zip.js";
 import mime from 'mime';
 import * as parse5 from "parse5";
@@ -22,8 +23,9 @@ const SELF_CLOSING_TAGS = ['area', 'base', 'br', 'col', 'embed',
 async function initializeRepo() {
 	console.log("Initializing repo in service worker");
 	const repo = await coreRepo.createRepo({
-		peerIdPrefix: "service-worker",
-		sharePolicy: async (peerId) => peerId.includes("p2p"),
+		role: "service-worker",
+		// Copy documents stored by automerge-repo 2 before any page can ask for them.
+		beforeReady: (repo) => storageMigration.migrateOnce(repo),
 	});
 
 
@@ -32,6 +34,7 @@ async function initializeRepo() {
 }
 
 const repo = initializeRepo()
+const serviceWorkerChannel = coreRepo.createServiceWorkerChannel(repo);
 
 // put it on the global context for interactive use
 repo.then((r) => {
@@ -54,8 +57,8 @@ self.addEventListener("install", (event) => {
 })
 
 self.addEventListener("message", async (event) => {
-	if (event.data && event.data.type === "INIT_PORT") {
-		coreRepo.acceptClientPort(await repo, event.ports[0]);
+	if (serviceWorkerChannel.handleMessage(event)) {
+		return;
 	} else if (event.data && event.data.type === "FEDERATE") {
 		const url = event.data.host
 		addSyncServer(url);
@@ -386,8 +389,13 @@ async function handleStrateMatch(event, match) {
 	let documentId = match[1].split("-").pop(); // Ignore anything before the last dash
 	let syncServer = match[2] ? match[2].split('/')[0] : undefined;
 	if (syncServer) await addSyncServer(`wss://${syncServer}`);
-	let rootDocHandle = await (await repo).find(`automerge:${documentId}`, { allowableStates: ["ready", "unavailable"] });
-	let rootDoc = rootDocHandle.isReady() ? await rootDocHandle.doc() : undefined;
+	let rootDocHandle;
+	try {
+		rootDocHandle = await (await repo).find(`automerge:${documentId}`);
+	} catch (error) {
+		// Not available (yet): the page itself retries and shows "Could not find strate".
+	}
+	let rootDoc = rootDocHandle?.doc();
 	// To make it possible to import automerge and automerge-repo we need to add them to the importMap
 	// If a user imports them, we want to make sure they get the same instance as running in the client
 	let automergeRepoExports = '';

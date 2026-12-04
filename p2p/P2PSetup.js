@@ -1,16 +1,27 @@
 import "./qrcode.js";
 import {Html5QrcodeScanner} from "html5-qrcode";
 import {coreRepo} from "../webstrates/coreRepo.js";
-import {WebRTCNetworkAdapter} from "./WebRTCNetworkAdapter";
+import {webrtcTransport} from "./webrtcTransport.js";
 
 await import("es-module-shims")
 
 let connection;
-let repo = await coreRepo.createRepo({
-	peerIdPrefix: "p2p",
-	sharePolicy: async (peerId) => true,
-});
-coreRepo.connectToServiceWorker(repo);
+const P2P_SERVICE = "mywebstrates-p2p";
+
+let repo = await coreRepo.createRepo({ role: "p2p" });
+await coreRepo.connectToServiceWorker(repo);
+
+// The side that created the offer connects; the side that answered accepts.
+function connectChannel(channel, accept) {
+	const transport = new webrtcTransport.WebRTCTransport(channel);
+	coreRepo.connectTransport(repo, transport, { accept, serviceName: P2P_SERVICE }).then(
+		(peerId) => console.log("Connected to peer", peerId),
+		(error) => {
+			console.error("Peer connection failed", error);
+			document.getElementById("output").innerText = "Error: " + error;
+		}
+	);
+}
 window.repo = repo;
 
 function createChallenge(){
@@ -21,8 +32,7 @@ function createChallenge(){
 	let channel = connection.createDataChannel("test");
 	channel.onopen = ()=>{
 		document.getElementById("output").innerText = "Connection established";
-		const adapter = new WebRTCNetworkAdapter(connection, channel);
-		repo.networkSubsystem.addNetworkAdapter(adapter);
+		connectChannel(channel, false);
 	};
 	channel.onclose = ()=>{
 		console.log("Connection closed")
@@ -66,8 +76,7 @@ function createResponse(sdp){
 		let establishedChannel = event.channel;
 		establishedChannel.onopen = ()=>{
 			document.getElementById("output").innerText = "Connection established";
-			const adapter = new WebRTCNetworkAdapter(connection, establishedChannel);
-			repo.networkSubsystem.addNetworkAdapter(adapter);
+			connectChannel(establishedChannel, true);
 		};
 		establishedChannel.onclose = ()=>{
 			console.log("RX closed");

@@ -1,7 +1,7 @@
 import { resolve } from "path";
 import { defineConfig } from "vite";
 import { configDefaults } from "vitest/config";
-import { replaceCodePlugin } from "vite-plugin-replace";
+import { automergeAliases, automergeOptimizeDeps } from "./vite.automerge";
 
 
 export default defineConfig({
@@ -23,30 +23,22 @@ export default defineConfig({
                 // chunk with Automerge (shared by main and P2PSetup) gets a fixed name instead
                 // of one Rollup derives from whichever module it happens to start with.
                 manualChunks: (id) =>
-                    id.includes("/node_modules/@automerge/") || id.endsWith("/webstrates/coreRepo.js")
+                    id.includes("/node_modules/@automerge/")
+                    || id.endsWith("/webstrates/coreRepo.js")
+                    || id.endsWith("/webstrates/messagePortTransport.js")
                         ? "automerge"
                         : undefined,
             },
         },
         minify: false
     },
+    resolve: {
+        alias: automergeAliases,
+    },
     optimizeDeps: {
         esbuildOptions: { target: "esnext" },
+        ...automergeOptimizeDeps,
     },
-    plugins: [
-    replaceCodePlugin({
-      replacements: [
-        { /** Ensure dependencies use slim automerge imports to avoid loading WASM twice **/
-          from: "from \"@automerge/automerge\";",
-          to: "from \"@automerge/automerge/slim\";",
-        },
-        { /** Ensure dependencies use slim automerge-repo imports **/
-          from: "from \"@automerge/automerge-repo\";",
-          to: "from \"@automerge/automerge-repo/slim\";",
-        },
-      ],
-    }),
-    ],
 
     define: { "process.env": {} },
 

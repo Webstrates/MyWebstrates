@@ -96,11 +96,9 @@ async function installServiceWorker() {
 }
 
 async function initializeRepo() {
-	const repo = await coreRepo.createRepo({
-		peerIdPrefix: "mywebstrates-client",
-		sharePolicy: async (peerId) => peerId.includes("storage-server") || peerId.includes("service-worker") || peerId.includes("p2p"),
-	});
-	coreEvents.triggerEvent('peerIdReceived', {id: repo.peerId});
+	const repo = await coreRepo.createRepo({ role: "page" });
+	// repo.id is unique per page; the backend peer ID is not (several repos may share a signer).
+	coreEvents.triggerEvent('peerIdReceived', {id: repo.id});
 
 	let remoteHost = coreUtils.getLocationObject().remoteHost;
 	if (remoteHost) {
@@ -111,8 +109,8 @@ async function initializeRepo() {
 }
 
 // Borrowed from trail-runner
-function setupMessageChannel(repo) {
-	if (!coreRepo.connectToServiceWorker(repo)) {
+async function setupMessageChannel(repo) {
+	if (!(await coreRepo.connectToServiceWorker(repo))) {
 		console.log("No service worker is controlling this tab right now.")
 		return
 	}
@@ -140,7 +138,8 @@ await installServiceWorker();
 const repo = await initializeRepo()
 _automerge.repo = repo;
 self.Automerge = Automerge;
-setupMessageChannel(repo);
+// Before any lookup: documents the page does not have yet are found through the service worker.
+await setupMessageChannel(repo);
 
 let match = window.location.pathname.match('/s/(.+)/?(.+)?');
 if (match) {
@@ -278,7 +277,8 @@ async function setupWebstrates() {
 			let message = messageObj.message;
 			if (!message.uuid) return;
 			if (!messageMap.has(message.uuid)) {
-				coreEvents.triggerEvent('message', message, messageObj.senderId);
+				// originId is the sending repo's id, i.e. the sender's clientId.
+				coreEvents.triggerEvent('message', message, messageObj.originId);
 				messageMap.set(message.uuid, Date.now());
 			}
 		});

@@ -3,6 +3,7 @@ import { existsSync, readdirSync } from "fs"
 import { defineConfig } from "vite"
 import { replaceCodePlugin } from "vite-plugin-replace";
 import { FILES_TO_CACHE } from "./filesToCache.js";
+import { automergeAliases, automergeOptimizeDeps } from "./vite.automerge";
 
 /** Fails the build when FILES_TO_CACHE and the main build's output (dist/) disagree. */
 const checkFilesToCache = () => ({
@@ -43,8 +44,12 @@ export default defineConfig({
         },
         minify: false,
     },
+    resolve: {
+        alias: automergeAliases,
+    },
     optimizeDeps: {
         esbuildOptions: { target: "esnext" },
+        ...automergeOptimizeDeps,
     },
     plugins: [
     checkFilesToCache(),

@@ -6,6 +6,8 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { twoPagesOnNewStrate, waitForFunction } from './harness.js';
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 let env, pageA;
 
 beforeAll(async () => {
@@ -19,14 +21,16 @@ afterAll(async () => {
 test('the P2P setup page creates a repo connected to the service worker', async () => {
 	const page = await env.newPage('p2p');
 	await page.goto(`${env.origin}/p2p`, { waitUntil: 'networkidle0' });
-	expect(await waitForFunction(page, () => window.repo && window.repo.peerId, 10000)).toBe(true);
-	expect(await page.evaluate(() => window.repo.peerId)).toMatch(/^p2p-\d+$/);
+	expect(await waitForFunction(page, () => window.repo && window.repo.id, 10000)).toBe(true);
+	expect(await page.evaluate(() => window.repo.id)).toMatch(UUID);
 	expect(env.pageErrors.filter((e) => e.label === 'p2p')).toEqual([]);
 	await page.close();
 });
 
-test('the page repo uses the client peer ID prefix', async () => {
-	expect(await pageA.evaluate(() => automerge.repo.peerId)).toMatch(/^mywebstrates-client-\d+$/);
+test('the clientId is the page repo id (unique per page)', async () => {
+	const { clientId, repoId } = await pageA.evaluate(() => ({ clientId: webstrate.clientId, repoId: automerge.repo.id }));
+	expect(clientId).toMatch(UUID);
+	expect(clientId).toBe(repoId);
 });
 
 test('adding an unreachable sync server does not block and still fires syncServerAdded', async () => {
