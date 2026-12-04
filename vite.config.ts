@@ -44,7 +44,8 @@ export default defineConfig({
     define: { "process.env": {} },
 
     test: {
-        // spike/ has its own dependencies (automerge-repo 3 beta) and vitest config.
-        exclude: [...configDefaults.exclude, "spike/**"],
+        // spike/ has its own dependencies (automerge-repo 3 beta) and vitest config; the browser
+        // tests in test/functional/ need a build: npm run test:functional.
+        exclude: [...configDefaults.exclude, "spike/**", "test/functional/**"],
     },
 })

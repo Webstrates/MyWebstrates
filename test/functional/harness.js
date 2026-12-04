@@ -1,0 +1,156 @@
+'use strict';
+
+// Browser harness for the functional tests: runs the production build (dist/) in Chrome via
+// puppeteer-core. Ported in spirit from Webstrates' tests/functional-tests (see report.md §3.7).
+//
+// The service worker serves the app from its cache by built file names, so these tests need
+// `npm run build` first; `npm run test:functional` does that.
+//
+// Environment:
+//   CHROME_PATH        Chrome/Chromium executable (default: the macOS Google Chrome location)
+//   MWS_TEST_HEADLESS  set to "false" to watch the browser
+//   MWS_TEST_LOGS      set to "true" to print page console output
+
+import puppeteer from 'puppeteer-core';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import net from 'node:net';
+
+const ROOT = resolve(import.meta.dirname, '../..');
+const CHROME_PATH = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+
+const freePort = () =>
+	new Promise((resolvePort, reject) => {
+		const server = net.createServer();
+		server.listen(0, '127.0.0.1', () => {
+			const { port } = server.address();
+			server.close(() => resolvePort(port));
+		});
+		server.on('error', reject);
+	});
+
+const portOpen = (port) =>
+	new Promise((resolveOpen) => {
+		const socket = net.connect({ host: '127.0.0.1', port });
+		socket.once('connect', () => (socket.end(), resolveOpen(true)));
+		socket.once('error', () => resolveOpen(false));
+	});
+
+export const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
+
+/**
+ * Waits for `fn` (evaluated in the page) to become truthy. Returns false on timeout instead of
+ * throwing, like util.waitForFunction in the Webstrates tests.
+ */
+export async function waitForFunction(page, fn, timeout = 2000, ...args) {
+	try {
+		await page.waitForFunction(fn, { timeout, polling: 50 }, ...args);
+		return true;
+	} catch (error) {
+		if (error.name === 'TimeoutError') return false;
+		throw error;
+	}
+}
+
+/**
+ * Starts a static server for dist/ and a Chrome with a fresh profile (so every suite starts
+ * with an empty IndexedDB and no service worker).
+ */
+export async function startEnvironment() {
+	const port = await freePort();
+	const server = spawn('npx', ['serve', 'dist', '-l', String(port), '--no-clipboard'], {
+		cwd: ROOT,
+		stdio: 'ignore',
+	});
+	const start = Date.now();
+	while (!(await portOpen(port))) {
+		if (Date.now() - start > 15000) throw new Error('Static server did not start');
+		await sleep(100);
+	}
+
+	const profile = mkdtempSync(join(tmpdir(), 'mywebstrates-test-'));
+	const browser = await puppeteer.launch({
+		executablePath: CHROME_PATH,
+		headless: process.env.MWS_TEST_HEADLESS !== 'false',
+		userDataDir: profile,
+	});
+	const origin = `http://localhost:${port}`;
+
+	const env = {
+		origin,
+		browser,
+		pageErrors: [],
+
+		/** A new page with error collection (and console output if MWS_TEST_LOGS=true). */
+		async newPage(label = 'page') {
+			const page = await browser.newPage();
+			page.on('pageerror', (error) => env.pageErrors.push({ label, message: error.message }));
+			if (process.env.MWS_TEST_LOGS === 'true') {
+				page.on('console', (message) => console.log(`[${label}:${message.type()}] ${message.text()}`));
+			}
+			return page;
+		},
+
+		/** Installs the service worker on the origin. Needed once per browser profile. */
+		async installServiceWorker() {
+			const page = await env.newPage('install');
+			await page.goto(`${origin}/`, { waitUntil: 'networkidle0' });
+			if (!(await waitForFunction(page, () => navigator.serviceWorker.controller, 15000))) {
+				await page.reload({ waitUntil: 'networkidle0' });
+				if (!(await waitForFunction(page, () => navigator.serviceWorker.controller, 15000))) {
+					throw new Error('Service worker did not take control');
+				}
+			}
+			await page.close();
+		},
+
+		/** Creates a new strate through /new and returns its URL. */
+		async newStrate(option = '') {
+			const page = await env.newPage('new');
+			await page.goto(`${origin}/new${option}`, { waitUntil: 'networkidle0' });
+			if (!(await waitForFunction(page, () => window.webstrate && window.webstrate.loaded, 20000))) {
+				throw new Error(`Strate did not load after /new (at ${page.url()})`);
+			}
+			const url = page.url();
+			await page.close();
+			return url;
+		},
+
+		/** Opens a strate and waits for webstrate.loaded. */
+		async openStrate(url, label) {
+			const page = await env.newPage(label);
+			await page.goto(url, { waitUntil: 'networkidle0' });
+			if (!(await waitForFunction(page, () => window.webstrate && window.webstrate.loaded, 20000))) {
+				throw new Error(`Strate did not load: ${url}`);
+			}
+			return page;
+		},
+
+		/** Reloads a strate page and waits for webstrate.loaded. */
+		async reloadStrate(page) {
+			await page.reload({ waitUntil: 'networkidle0' });
+			if (!(await waitForFunction(page, () => window.webstrate && window.webstrate.loaded, 20000))) {
+				throw new Error(`Strate did not load after reload: ${page.url()}`);
+			}
+		},
+
+		async stop() {
+			await browser.close();
+			server.kill();
+			rmSync(profile, { recursive: true, force: true });
+		},
+	};
+	return env;
+}
+
+/** Sets up a suite with a fresh strate open in two pages, A and B. */
+export async function twoPagesOnNewStrate(option = '') {
+	const env = await startEnvironment();
+	await env.installServiceWorker();
+	const url = await env.newStrate(option);
+	const pageA = await env.openStrate(url, 'A');
+	const pageB = await env.openStrate(url, 'B');
+	return { env, url, pageA, pageB };
+}
