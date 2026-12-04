@@ -294,6 +294,12 @@ reachable from webstrate code. Webstrate code that calls `repo.create()` synchro
   deprecation for removed methods (consistent with our error-handling conventions).
 - Audit the codestrates under `../../mount/` (and the public prototypes used with
   `?prototypeUrl=`) for direct Automerge API usage before release.
+  **Done for `mount/` (2026-12-04):** no direct Automerge use (no `automerge`, `Automerge`,
+  handles or repo calls in 683 files). They use the client/signaling APIs heavily (`clientId`
+  ×403, `clients`, `clientJoin`/`clientPart`, `signal`, `signalStream`), which the migration
+  re-plumbs (§3.4: `clientId` becomes `repo.id`, sender from `originId`). Nothing parses the
+  `clientId` format or the peer ID prefixes. The functional tests should cover client events and
+  signaling before Phase 3. The public `?prototypeUrl=` prototypes are not audited yet.
 
 ### 4.8 Migrating existing local data
 
