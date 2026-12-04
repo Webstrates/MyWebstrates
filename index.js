@@ -102,7 +102,7 @@ async function initializeRepo() {
 
 	let remoteHost = coreUtils.getLocationObject().remoteHost;
 	if (remoteHost) {
-		coreFederation.addSyncServerToRepo(`wss://${remoteHost}`, repo);
+		coreFederation.addSyncServerToRepo(coreUtils.syncServerUri(remoteHost), repo);
 	}
 
 	return repo

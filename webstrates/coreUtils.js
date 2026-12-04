@@ -615,6 +615,17 @@ coreUtilsModule.generateOpsFromAutomergePatch = (patch) => {
 	}
 }
 
+/**
+ * The WebSocket URI of a sync server host (e.g. "sync.example.com" or "localhost:8080").
+ * Sync servers use wss://, except on loopback hosts, so local development servers work without
+ * TLS (browsers treat loopback as a secure context).
+ */
+coreUtilsModule.syncServerUri = (host) => {
+	const hostname = host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+	const loopback = hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '127.0.0.1' || hostname === '::1';
+	return `${loopback ? 'ws' : 'wss'}://${host}`;
+};
+
 coreUtilsModule.isValidUrl = (url) => {
 		try {
 			new URL(url);

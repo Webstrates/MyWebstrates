@@ -411,7 +411,7 @@ async function handleAssetMatch(event, assetMatch) {
 async function handleStrateMatch(event, match) {
 	let documentId = match[1].split("-").pop(); // Ignore anything before the last dash
 	let syncServer = match[2] ? match[2].split('/')[0] : undefined;
-	if (syncServer) await addSyncServer(`wss://${syncServer}`);
+	if (syncServer) await addSyncServer(coreUtils.syncServerUri(syncServer));
 	let rootDocHandle;
 	try {
 		rootDocHandle = await (await repo).find(`automerge:${documentId}`);

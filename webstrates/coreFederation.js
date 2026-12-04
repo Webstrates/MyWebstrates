@@ -88,7 +88,7 @@ coreFederationModule.getSyncServerUris = function() {
 }
 
 coreFederationModule.getSyncServers = function() {
-	return coreFederationModule.getSyncServerUris().map(s => s.replace('wss://', ''));
+	return coreFederationModule.getSyncServerUris().map(s => s.replace(/^wss?:\/\//, ''));
 }
 
 coreFederationModule.removeSyncServerFromRepo = async function(uri, repo) {
@@ -99,7 +99,7 @@ coreFederationModule.removeSyncServerFromRepo = async function(uri, repo) {
 
 function cleanHost(host) {
 	host = host.replace(/(^\w+:|^)\/\//, '');
-	let uri = `wss://${host}`;
+	let uri = coreUtils.syncServerUri(host);
 	if (coreUtils.isValidUrl(uri) === false) {
 		throw new Error('Invalid host ' + host);
 		return;
