@@ -6,9 +6,9 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
 import { IndexedDBStorageAdapter } from '@automerge/automerge-repo-subduction-storage-indexeddb';
-// The app's current v2 packages, used to produce real v2 data to migrate.
-import * as RepoV2 from '../../node_modules/@automerge/automerge-repo/dist/entrypoints/fullfat.js';
-import { IndexedDBStorageAdapter as IndexedDBStorageAdapterV2 } from '../../node_modules/@automerge/automerge-repo-storage-indexeddb/dist/index.js';
+// The automerge-repo 2 packages the app used (npm aliases in package.json), to produce real v2 data.
+import * as RepoV2 from 'automerge-repo-v2';
+import { IndexedDBStorageAdapter as IndexedDBStorageAdapterV2 } from 'automerge-repo-storage-indexeddb-v2';
 import { makePeer } from './helpers.js';
 import { storageMigration, V2_DATABASE } from '../storageMigration.js';
 

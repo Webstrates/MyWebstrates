@@ -18,8 +18,10 @@
 		"@automerge/subduction": "0.27.0"
 	},
 	"devDependencies": {
+		"automerge-repo-storage-indexeddb-v2": "npm:@automerge/automerge-repo-storage-indexeddb@^2.5.5",
+		"automerge-repo-v2": "npm:@automerge/automerge-repo@^2.5.5",
 		"fake-indexeddb": "^6.2.5",
-		"vitest": "^4.0.17",
-		"vite": "^8.4.1"
+		"vite": "^8.4.1",
+		"vitest": "^4.0.17"
 	}
 }
