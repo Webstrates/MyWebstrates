@@ -38,6 +38,32 @@ const portOpen = (port) =>
 		socket.once('error', () => resolveOpen(false));
 	});
 
+async function startServer(dist, port) {
+	// cleanUrls off: serve otherwise 301-redirects *.html, and the service worker would cache
+	// (and fail to use) the redirects.
+	const server = spawn('npx', ['serve', dist, '-l', String(port), '--no-clipboard', '-c', resolve(import.meta.dirname, 'serve.json')], {
+		cwd: ROOT,
+		stdio: 'ignore',
+		// Own process group, so stopping it also ends serve itself, not just the npx wrapper.
+		detached: true,
+	});
+	const start = Date.now();
+	while (!(await portOpen(port))) {
+		if (Date.now() - start > 15000) throw new Error('Static server did not start');
+		await sleep(100);
+	}
+	return server;
+}
+
+async function stopServer(server, port) {
+	try {
+		process.kill(-server.pid, 'SIGTERM');
+	} catch (error) {
+		// Already gone.
+	}
+	await waitForPortClosed(port);
+}
+
 async function waitForPortClosed(port) {
 	const start = Date.now();
 	while (await portOpen(port)) {
@@ -72,19 +98,7 @@ export async function waitForFunction(page, fn, timeout = 2000, ...args) {
  */
 export async function startEnvironment({ dist = 'dist', port: fixedPort, profile: existingProfile } = {}) {
 	const port = fixedPort ?? (await freePort());
-	// cleanUrls off: serve otherwise 301-redirects *.html, and the service worker would cache
-	// (and fail to use) the redirects.
-	const server = spawn('npx', ['serve', dist, '-l', String(port), '--no-clipboard', '-c', resolve(import.meta.dirname, 'serve.json')], {
-		cwd: ROOT,
-		stdio: 'ignore',
-		// Own process group, so stop() also ends serve itself, not just the npx wrapper.
-		detached: true,
-	});
-	const start = Date.now();
-	while (!(await portOpen(port))) {
-		if (Date.now() - start > 15000) throw new Error('Static server did not start');
-		await sleep(100);
-	}
+	let server = await startServer(dist, port);
 
 	const profile = existingProfile ?? mkdtempSync(join(tmpdir(), 'mywebstrates-test-'));
 	const browser = await puppeteer.launch({
@@ -157,14 +171,15 @@ export async function startEnvironment({ dist = 'dist', port: fixedPort, profile
 			}
 		},
 
+		/** Serves another build on the same origin while the browser keeps running (a deploy). */
+		async restartServer({ dist: newDist }) {
+			await stopServer(server, port);
+			server = await startServer(newDist, port);
+		},
+
 		async stop() {
 			await browser.close();
-			try {
-				process.kill(-server.pid, 'SIGTERM');
-			} catch (error) {
-				// Already gone.
-			}
-			await waitForPortClosed(port);
+			await stopServer(server, port);
 			if (!existingProfile) rmSync(profile, { recursive: true, force: true });
 		},
 	};

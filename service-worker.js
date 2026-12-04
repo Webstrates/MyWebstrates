@@ -20,12 +20,17 @@ const SELF_CLOSING_TAGS = ['area', 'base', 'br', 'col', 'embed',
 	'hr', 'img', 'input', 'keygen', 'link', 'menuitem', 
 	'meta', 'param', 'source', 'track', 'wbr'];
 
+let migratedOnThisStart = false;
+
 async function initializeRepo() {
 	console.log("Initializing repo in service worker");
 	const repo = await coreRepo.createRepo({
 		role: "service-worker",
 		// Copy documents stored by automerge-repo 2 before any page can ask for them.
-		beforeReady: (repo) => storageMigration.migrateOnce(repo),
+		beforeReady: async (repo) => {
+			const result = await storageMigration.migrateOnce(repo);
+			migratedOnThisStart = !result.alreadyDone && result.migrated.length > 0;
+		},
 	});
 
 
@@ -82,11 +87,29 @@ async function clearOldCaches() {
 	await Promise.all(deletePromises)
 }
 
-self.addEventListener("activate", async (event) => {
+self.addEventListener("activate", (event) => {
 	console.log("Activating service worker.")
-	await clearOldCaches()
-	clients.claim()
+	const activation = (async () => {
+		await clearOldCaches()
+		await clients.claim()
+	})()
+	event.waitUntil(activation)
+	// Not inside waitUntil: the reloads are fetched through this worker, and fetch events wait
+	// until activation has finished.
+	activation.then(reloadPagesAfterMigration).catch((error) => console.error("Reloading pages after the migration failed", error))
 })
+
+// Pages that were open when this version took over still run the automerge-repo 2 app and write
+// to its database. After migrating, reload them into this version and migrate once more to pick
+// up what they wrote in the meantime (importing merges, so repeating it is safe).
+async function reloadPagesAfterMigration() {
+	const migratedRepo = await repo;
+	if (!migratedOnThisStart) return;
+	const windows = await clients.matchAll({ type: "window" });
+	console.log(`Reloading ${windows.length} page(s) from the previous version`);
+	await Promise.all(windows.map((client) => client.navigate(client.url).catch((error) => console.warn("Could not reload", client.url, error))));
+	await storageMigration.migrate(migratedRepo);
+}
 
 self.addEventListener("fetch", (event) => {
 	// Handle / -> index.html

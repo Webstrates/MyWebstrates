@@ -94,3 +94,31 @@ describe.skipIf(!existsSync(V2_DIST))('migrating local data from automerge-repo 
 		expect(await pageB.evaluate(() => document.getElementById('title').textContent)).toBe('edited after migration');
 	}, 60000);
 });
+
+describe.skipIf(!existsSync(V2_DIST))('a page that is open during the upgrade', () => {
+	let deployEnv, page, url;
+
+	beforeAll(async () => {
+		deployEnv = await startEnvironment({ dist: V2_DIST });
+		await deployEnv.installServiceWorker();
+		url = await deployEnv.newStrate();
+		page = await deployEnv.openStrate(url, 'open-tab');
+		await page.evaluate(() => (document.body.innerHTML = '<p id="open">written in a tab that stays open</p>'));
+		await sleep(3000);
+	}, 120000);
+
+	afterAll(async () => {
+		await deployEnv?.stop();
+	});
+
+	test('is reloaded into the new version and keeps its content', async () => {
+		await deployEnv.restartServer({ dist: 'dist' });
+		const reloaded = page.waitForNavigation({ waitUntil: 'networkidle0', timeout: 60000 });
+		// Browsers check for a new service worker on navigation and periodically; trigger it now.
+		await page.evaluate(() => navigator.serviceWorker.getRegistration().then((registration) => registration.update()));
+		await reloaded;
+		expect(await waitForFunction(page, () => window.webstrate && window.webstrate.loaded, 20000)).toBe(true);
+		expect(await page.evaluate(isControlledByNewServiceWorker)).toBe(true);
+		expect(await page.evaluate(() => document.getElementById('open')?.textContent)).toBe('written in a tab that stays open');
+	}, 90000);
+});
