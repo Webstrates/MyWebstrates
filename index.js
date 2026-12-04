@@ -38,6 +38,7 @@ import {importMap} from "./webstrates/importMap"
 import {importExport} from "./webstrates/importExport"
 import {signalStream} from "./webstrates/signalStream";
 import {cookies} from "./webstrates/cookies";
+import {databaseErrors} from "./webstrates/databaseErrors";
 
 coreDOM.setDocuments(documentProxy, document, documentProxyObj);
 
