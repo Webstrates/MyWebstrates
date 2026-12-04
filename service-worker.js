@@ -12,7 +12,7 @@ try {
 const AutomergeRepo = coreRepo.AutomergeRepo;
 const Automerge = AutomergeRepo.Automerge;
 
-const CACHE_NAME = "v655";
+const CACHE_NAME = "v656";
 
 const stratesWithCache = new Map();
 

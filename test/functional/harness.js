@@ -21,7 +21,7 @@ import net from 'node:net';
 const ROOT = resolve(import.meta.dirname, '../..');
 const CHROME_PATH = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
-const freePort = () =>
+export const freePort = () =>
 	new Promise((resolvePort, reject) => {
 		const server = net.createServer();
 		server.listen(0, '127.0.0.1', () => {
@@ -37,6 +37,14 @@ const portOpen = (port) =>
 		socket.once('connect', () => (socket.end(), resolveOpen(true)));
 		socket.once('error', () => resolveOpen(false));
 	});
+
+async function waitForPortClosed(port) {
+	const start = Date.now();
+	while (await portOpen(port)) {
+		if (Date.now() - start > 10000) throw new Error(`Port ${port} still in use`);
+		await sleep(100);
+	}
+}
 
 export const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
 
@@ -57,14 +65,20 @@ export async function waitForFunction(page, fn, timeout = 2000, ...args) {
 /**
  * Starts a static server for dist/ and a Chrome with a fresh profile (so every suite starts
  * with an empty IndexedDB and no service worker).
+ * @param {object} [options]
+ * @param {string} [options.dist] Build to serve (default: dist/).
+ * @param {number} [options.port] Fixed port, e.g. to serve another build on the same origin.
+ * @param {string} [options.profile] Existing Chrome profile directory; kept on stop().
  */
-export async function startEnvironment() {
-	const port = await freePort();
+export async function startEnvironment({ dist = 'dist', port: fixedPort, profile: existingProfile } = {}) {
+	const port = fixedPort ?? (await freePort());
 	// cleanUrls off: serve otherwise 301-redirects *.html, and the service worker would cache
 	// (and fail to use) the redirects.
-	const server = spawn('npx', ['serve', 'dist', '-l', String(port), '--no-clipboard', '-c', resolve(import.meta.dirname, 'serve.json')], {
+	const server = spawn('npx', ['serve', dist, '-l', String(port), '--no-clipboard', '-c', resolve(import.meta.dirname, 'serve.json')], {
 		cwd: ROOT,
 		stdio: 'ignore',
+		// Own process group, so stop() also ends serve itself, not just the npx wrapper.
+		detached: true,
 	});
 	const start = Date.now();
 	while (!(await portOpen(port))) {
@@ -72,7 +86,7 @@ export async function startEnvironment() {
 		await sleep(100);
 	}
 
-	const profile = mkdtempSync(join(tmpdir(), 'mywebstrates-test-'));
+	const profile = existingProfile ?? mkdtempSync(join(tmpdir(), 'mywebstrates-test-'));
 	const browser = await puppeteer.launch({
 		executablePath: CHROME_PATH,
 		headless: process.env.MWS_TEST_HEADLESS !== 'false',
@@ -86,6 +100,8 @@ export async function startEnvironment() {
 	const env = {
 		origin,
 		browser,
+		port,
+		profile,
 		pageErrors: [],
 
 		/** A new page with error collection (and console output if MWS_TEST_LOGS=true). */
@@ -143,8 +159,13 @@ export async function startEnvironment() {
 
 		async stop() {
 			await browser.close();
-			server.kill();
-			rmSync(profile, { recursive: true, force: true });
+			try {
+				process.kill(-server.pid, 'SIGTERM');
+			} catch (error) {
+				// Already gone.
+			}
+			await waitForPortClosed(port);
+			if (!existingProfile) rmSync(profile, { recursive: true, force: true });
 		},
 	};
 	return env;
