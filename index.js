@@ -49,6 +49,7 @@ import "./webstrates/importExport";
 import {signalStream} from "./webstrates/signalStream";
 import {cookies} from "./webstrates/cookies";
 import {databaseErrors} from "./webstrates/databaseErrors";
+import {coreResync} from "./webstrates/coreResync";
 
 coreDOM.setDocuments(documentProxy, document, documentProxyObj);
 
@@ -61,6 +62,7 @@ coreUtils.setDocument(documentProxy);
 corePathTree.setDocument(documentProxy);
 coreJsonML.setDocument(documentProxy);
 protectedMode.setDocument(documentProxy);
+coreResync.setDocument(documentProxy);
 
 window.config = {};
 // As upstream: <transient> elements and elements with a `transient` attribute (except <html>) are

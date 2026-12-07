@@ -129,6 +129,15 @@ function isTransientElement(DOMNode) {
  * @param  {[type]} overwrite      [description]
  * @return {[type]}                [description]
  */
+/**
+ * Whether a DOM Node belongs in the document (if its parent does): it is neither transient nor a
+ * node the document cannot hold.
+ * @param  {DOMNode} DOMNode DOM Node to check.
+ * @return {boolean}         True if the DOM Node belongs in the document.
+ * @public
+ */
+corePathTreeModule.isPersisted = (DOMNode) => !isTransientElement(DOMNode) && isRepresentable(DOMNode);
+
 PathTree.create = function(DOMNode, parentPathTree, overwrite) {
 	// Transient elements are not supposed to be persisted, and should thus not be part of the
 	// PathTree. Unless the transient element is in a <template>. Nodes the document cannot hold are
