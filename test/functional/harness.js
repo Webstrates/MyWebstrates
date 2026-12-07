@@ -13,6 +13,8 @@
 //   MWS_TEST_BROWSER   "firefox" or "safari" to run in that browser instead (Safari: safari.js;
 //                      suites that need Chrome skip)
 //   FIREFOX_PATH       Firefox executable (default: the macOS Firefox location)
+//   MWS_TEST_DIST      build to test instead of dist/, e.g. .cache/v2-dist to check whether a
+//                      failure already happens with automerge-repo 2 (scripts/buildV2Dist.sh)
 
 import puppeteer from 'puppeteer-core';
 import { spawn } from 'node:child_process';
@@ -121,7 +123,7 @@ export async function waitForFunction(page, fn, timeout = 2000, ...args) {
  * @param {string} [options.profile] Existing Chrome profile directory; kept on stop().
  * @param {string} [options.browser] 'chrome', 'firefox' or 'safari' (default: MWS_TEST_BROWSER, else chrome).
  */
-export async function startEnvironment({ dist = 'dist', port: fixedPort, profile: existingProfile, browser: browserName = process.env.MWS_TEST_BROWSER ?? 'chrome' } = {}) {
+export async function startEnvironment({ dist = process.env.MWS_TEST_DIST ?? 'dist', port: fixedPort, profile: existingProfile, browser: browserName = process.env.MWS_TEST_BROWSER ?? 'chrome' } = {}) {
 	const safari = browserName === 'safari';
 	if (safari && existingProfile) throw new Error('Safari cannot reuse a browser profile');
 	const port = fixedPort ?? (await freePort());
