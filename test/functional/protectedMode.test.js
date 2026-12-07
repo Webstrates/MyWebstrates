@@ -1,6 +1,6 @@
 'use strict';
 
-// Port of Webstrates tests/functional-tests/2-protected-mode.mjs.
+// Port of Webstrates tests/functional-tests/2-protected-mode.mjs (d2a1636).
 
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { sleep, twoPagesOnNewStrate, waitForFunction } from './harness.js';
@@ -146,4 +146,67 @@ test('dataset properties become non-transient data-* attributes', async () => {
 		expect(await page.evaluate(() => document.body.dataset.camelCase)).toBe('kebab-case');
 		expect(await page.evaluate(() => document.body.getAttribute('data-camel-case'))).toBe('kebab-case');
 	}
+});
+
+// Comments are document nodes like elements (['!', ...]), so protected mode must keep
+// unapproved ones local too, at any level. Comments inside an approved element persist.
+// Known failures (test.fails, also on main): unapproved comments sync and persist everywhere
+// except directly on the document. Upstream fixed this after the fork.
+const hasComment = (parentExpression) => (text) =>
+	Array.from((0, eval)(parentExpression).childNodes).some((node) => node.nodeType === Node.COMMENT_NODE && node.nodeValue.includes(text));
+
+const commentCases = [
+	['body', 'document.body', () => document.body.appendChild(document.createComment('Comment body')), 'Comment body'],
+	['a comment block in body', 'document.body', () => document.body.insertAdjacentHTML('beforeend', '<!-- Multi\nline\ncomment block -->'), 'Multi\nline\ncomment block'],
+	['a persisted element in body', 'document.body.lastElementChild',
+		() => document.body.lastElementChild.appendChild(document.createComment('Comment inside element')), 'Comment inside element'],
+	['head', 'document.head', () => document.head.appendChild(document.createComment('Comment head')), 'Comment head'],
+	['the html element', 'document.documentElement',
+		() => document.documentElement.insertBefore(document.createComment('Comment html'), document.head), 'Comment html'],
+	['the document', 'document', () => document.appendChild(document.createComment('Comment document')), 'Comment document'],
+];
+
+for (const [where, parent, insert, text] of commentCases) {
+	(where === 'the document' ? test : test.fails)(`an unapproved comment in ${where} stays on the inserting client`, async () => {
+		await pageA.evaluate(insert);
+		const check = `(${hasComment.toString()})(${JSON.stringify(parent)})`;
+		expect(await waitForFunction(pageA, `${check}(${JSON.stringify(text)})`)).toBe(true);
+		expect(await waitForFunction(pageB, `${check}(${JSON.stringify(text)})`)).toBe(false);
+	});
+}
+
+test('a comment inside an approved element is visible on the other client', async () => {
+	await pageA.evaluate(() => {
+		const div = document.createElement('div', { approved: true });
+		div.innerHTML = 'Y<!-- Approved comment -->';
+		document.body.appendChild(div);
+	});
+	expect(
+		await waitForFunction(pageB, () => {
+			const last = document.body.lastElementChild?.lastChild;
+			return last?.nodeType === Node.COMMENT_NODE && last.nodeValue === ' Approved comment ';
+		}, 5000)
+	).toBe(true);
+});
+
+test.fails('after reload, only the approved comment is in the document', async () => {
+	await Promise.all([env.reloadStrate(pageA), env.reloadStrate(pageB)]);
+	const commentSummary = (page) =>
+		page.evaluate(() => {
+			let count = 0;
+			let approved = false;
+			const walk = (node) => {
+				for (const child of node.childNodes) {
+					if (child.nodeType === Node.COMMENT_NODE) {
+						count++;
+						if (child.nodeValue.includes('Approved comment')) approved = true;
+					}
+					walk(child);
+				}
+			};
+			walk(document);
+			return { count, approved };
+		});
+	expect(await commentSummary(pageA)).toEqual({ count: 1, approved: true });
+	expect(await commentSummary(pageB)).toEqual({ count: 1, approved: true });
 });

@@ -1,6 +1,7 @@
 'use strict';
 
-// Port of Webstrates tests/functional-tests/1-basic-dom-manipulation.mjs.
+// Port of Webstrates tests/functional-tests/1-basic-dom-manipulation.mjs (d2a1636). Not ported:
+// copying into existing documents (?copy=, server-side).
 
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { sleep, twoPagesOnNewStrate, waitForFunction } from './harness.js';
@@ -77,4 +78,19 @@ test("inserting into the DOM before the 'loaded' event does not throw", async ()
 	await env.reloadStrate(pageA);
 	await sleep(500);
 	expect(env.pageErrors).toEqual([]);
+});
+
+test("setting the title through webstrate.document does not throw (upstream issue #68)", async () => {
+	// webstrate.document is a proxy; native setters used to get the proxy as receiver.
+	const error = await pageA.evaluate(() => {
+		try {
+			window.webstrate.document.title = 'Title set through webstrate.document';
+			return null;
+		} catch (err) {
+			return err.message;
+		}
+	});
+	expect(error).toBeNull();
+	expect(await pageA.evaluate(() => document.title)).toBe('Title set through webstrate.document');
+	expect(await waitForFunction(pageB, () => document.title === 'Title set through webstrate.document')).toBe(true);
 });
