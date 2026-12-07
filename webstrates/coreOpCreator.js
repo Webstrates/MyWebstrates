@@ -139,7 +139,10 @@ function characterDataMutation(mutation, targetPathNode) {
 	// nothing exists there, we'll get the parent element.
 	let oldValue = (typeof pathElement === 'string' && pathElement) || '';
 
-	const newValue = mutation.target.data.replace(/ /g, ' ');
+	// Saved as it is, non-breaking spaces (U+00A0) included: browsers use them for spaces that must
+	// not collapse (e.g. at the start of a paragraph after Enter). Replacing them with spaces, as
+	// before, left the editing page with a different text than the document and the other pages.
+	const newValue = mutation.target.data;
 
 	/*if (!isComment && coreDatabase.elementAtPath(path) !== oldValue) {
 		// This should not happen, but it will if a text node is inserted and then altered right
@@ -195,6 +198,16 @@ function childListMutation(mutation, targetPathNode) {
 	Array.from(mutation.addedNodes).forEach(function(addedNode) {
 		// Sanitizes all nodes (i.e. ensures valid tag names and attributes) and set wids on all nodes.
 		const parentNode = mutation.target;
+
+		// Records are handled against the DOM as it is after all of them. A node that has left this
+		// parent since (moved on, e.g. by an editor restructuring lists, or removed again) is handled
+		// by a later record of where it went, or not at all. Registering it here would put it in the
+		// PathTree (and the document) at a place it no longer has. (A <template>'s children are in its
+		// content fragment.)
+		const currentParent = addedNode.parentNode;
+		if (currentParent !== parentNode && !(parentNode.content && currentParent === parentNode.content)) {
+			return;
+		}
 
 		let addedPathNode = corePathTree.PathTree.getPathNode(addedNode, parentNode);
 

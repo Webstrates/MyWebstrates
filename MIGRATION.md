@@ -100,16 +100,14 @@ made the upgrade keep serving v2 files.
    (`/new?prototypeUrl=…/stund.zip`, the production build) loads and works in Chrome, and
    federated through a local `subduction_cli` server, Chrome and Firefox edit it together.
    This found the first-visit import map bug (report.md Part 5).
-4. **No test of real `contentEditable` editing** (Backspace across elements, Enter, typing
-   over selections, formatting, paste, undo, emoji). The suites mostly change the DOM from
-   scripts; `domStress` only inserts characters. Plan and details: report.md §3.7.
-   The newer upstream suites (ported 2026-12-07) found 27 known failures, all inherited from
-   `main` where checked (e.g. one non-string value written by any peer bricked a strate, DOM
-   restructuring as editors do it lost text). All are fixed on this branch (report.md §2.4,
-   Part 5); what is left as `test.fails` is attribute escaping (report.md §2.1) and item 5.
-5. **No recovery after a failed DOM write.** The page's DOM and the document diverge until
-   reload (`databaseErrors.test.js`, `test.fails`). In v3 a storage failure also makes the
-   document refuse further local edits.
+4. **Editing and errors** (done 2026-12-07): real `contentEditable` editing is tested
+   (`contentEditable.test.js`, seeded random editing on two pages, `MWS_TEST_SEED` replays
+   a run; it found and fixed four bugs, see report.md Part 5). The 27 known failures from the newer upstream suites
+   are fixed, and so is attribute escaping (report.md §2.1). No `test.fails` are left.
+5. **Failed DOM writes** (done 2026-12-07): the page brings its DOM back in line with the
+   document (`webstrates/coreResync.js`), dropping the unsaved edit (reported as
+   `editingError`). In v3 a storage failure also makes the document refuse further local
+   edits; those are then dropped and reported the same way, until reload.
 6. **P2P lookups.** A node only forwards lookups over connections it opened itself, and the
    P2P page connects *to* the SW, so the SW does not find documents through the P2P page.
    Reversing that connection's direction should fix it; untested, and P2P was flaky before.

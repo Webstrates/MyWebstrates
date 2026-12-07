@@ -403,6 +403,35 @@ coreUtilsModule.setWidOnElement = (node, wid) => {
 
 const dmp = new diffMatchPatch.diff_match_patch();
 /**
+ * Replaces each character outside the BMP (a surrogate pair) in two strings by one private-use
+ * character neither string contains, so a diff cannot split it.
+ * @param  {string} a First string.
+ * @param  {string} b Second string.
+ * @return {Array}    The encoded strings and a function decoding (parts of) them.
+ * @private
+ */
+function encodeAstralCharacters(a, b) {
+	if (!/[\ud800-\udfff]/.test(a + b)) return [a, b, (value) => value];
+	const toPlaceholder = new Map();
+	const fromPlaceholder = new Map();
+	let next = 0xe000;
+	const encode = (value) => Array.from(value, (character) => {
+		if (character.length === 1) return character;
+		if (!toPlaceholder.has(character)) {
+			let placeholder;
+			do {
+				placeholder = String.fromCharCode(next++);
+			} while (a.includes(placeholder) || b.includes(placeholder));
+			toPlaceholder.set(character, placeholder);
+			fromPlaceholder.set(placeholder, character);
+		}
+		return toPlaceholder.get(character);
+	}).join('');
+	const decode = (value) => Array.from(value, (character) => fromPlaceholder.get(character) ?? character).join('');
+	return [encode(a), encode(b), decode];
+}
+
+/**
  * Convert a number of string patches to OT operations.
  * @param  {JsonMLPath} path Base path for patches to apply to.
  * @param  {string} oldValue Old value.
@@ -411,10 +440,16 @@ const dmp = new diffMatchPatch.diff_match_patch();
  */
 coreUtilsModule.patchesToOps = function(path, oldValue, newValue) {
 	const ops = [];
-	let patches = dmp.patch_make(oldValue, newValue);
+	// Diffed by whole characters: diff-match-patch works in UTF-16 units, so it may split an emoji
+	// (a surrogate pair) when it shares its first half with the one replacing it, e.g. 👍 and 😀. The
+	// lone surrogates cannot be stored, and became U+FFFD in the document. Offsets stay in UTF-16
+	// units, as everywhere else.
+	const [oldEncoded, newEncoded, decode] = encodeAstralCharacters(oldValue, newValue);
+	let patches = dmp.patch_make(oldEncoded, newEncoded);
 	Object.keys(patches).forEach(function(i) {
-		let patch = patches[i], offset = patch.start1;
-		patch.diffs.forEach(function([type, value]) {
+		let patch = patches[i], offset = decode(oldEncoded.slice(0, patch.start1)).length;
+		patch.diffs.forEach(function([type, encoded]) {
+			const value = decode(encoded);
 			switch (type) {
 				case diffMatchPatch.DIFF_DELETE:
 					ops.push({ sd: value, p: [...path, offset] });
