@@ -14,6 +14,11 @@ const Automerge = AutomergeRepo.Automerge;
 
 const CACHE_NAME = "v657";
 
+// Under the Vite dev server (npm run dev) the app is served from source: nothing is precached, app
+// files come from the dev server, and strate pages load index.js instead of the built main.js.
+// Vite sets this to false in the build.
+const DEV_SERVER = import.meta.env.DEV;
+
 const stratesWithCache = new Map();
 
 const SELF_CLOSING_TAGS = ['area', 'base', 'br', 'col', 'embed', 
@@ -55,9 +60,11 @@ const addResourcesToCache = async (resources) => {
 
 self.addEventListener("install", (event) => {
 	console.log("Installing service worker")
-	event.waitUntil(
-		addResourcesToCache(FILES_TO_CACHE),
-	);
+	if (!DEV_SERVER) {
+		event.waitUntil(
+			addResourcesToCache(FILES_TO_CACHE),
+		);
+	}
 	self.skipWaiting()
 })
 
@@ -113,7 +120,7 @@ async function reloadPagesAfterMigration() {
 
 self.addEventListener("fetch", (event) => {
 	// Handle / -> index.html
-	if (event.request.url.replace(self.location.origin, '') === '/') {
+	if (!DEV_SERVER && event.request.url.replace(self.location.origin, '') === '/') {
 		event.respondWith((async () => {
 			return await caches.match('/index.html');;
 		})())
@@ -129,7 +136,7 @@ self.addEventListener("fetch", (event) => {
 		|| event.request.url.match("/s/(.+)/?$")
 		|| event.request.url.match("/s/([a-zA-Z0-9]+)/?(.+)?")
 		|| event.request.url.match("/p2p")
-		|| event.request.url.match(`(${FILES_TO_CACHE.join('|')})$`))) {
+		|| (!DEV_SERVER && event.request.url.match(`(${FILES_TO_CACHE.join('|')})$`)))) {
 		return;
 	} else {
 		event.respondWith(handleLocalFetch(event));
@@ -235,6 +242,7 @@ async function handleAssetsMatch(event, url) {
 }
 
 async function handleP2PMatch() {
+	if (DEV_SERVER) return fetch('/p2p/P2PSetup.html');
 	const cacheStorage = await caches.open(CACHE_NAME);
 	const cachedResponse = await cacheStorage.match("p2p/P2PSetup.html");
 	return cachedResponse;
@@ -453,7 +461,7 @@ async function handleStrateMatch(event, match) {
 	<html>
 	<head>
 		<script type="importmap">${importMap}</script>
-		<script type="module" crossorigin src="../../main.js"></script>
+		<script type="module" crossorigin src="${DEV_SERVER ? '/index.js' : '../../main.js'}"></script>
 		
 
 	</head>
