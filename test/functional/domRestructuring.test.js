@@ -6,9 +6,9 @@
 // mis-pathed ops and silently desynced the DOM from the document. MyWebstrates shares that op
 // creator and saves each batch as one change.
 //
-// Known failure (test.fails, also on main with automerge-repo 2): after the restructuring the
-// other page gets an empty <span> (the text is lost from the document), and the edits that
-// follow are lost too. Upstream fixed this in its op creator (issue #117).
+// After the restructuring the other page used to get an empty <span> (also on main): the emptied
+// text node was left out of the inserted subtree (coreJsonML.addChildren dropped '' children), so
+// the document's paths no longer matched the DOM, and the edits that followed were lost too.
 
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { twoPagesOnNewStrate, waitForFunction } from './harness.js';
@@ -43,7 +43,7 @@ test('sets up a list whose item contains a span with text', async () => {
 	expect(await waitForFunction(pageB, hasText, 5000)).toBe(true);
 });
 
-test.fails('restructures the DOM in one batch the way editors do (issue #117 sequence)', async () => {
+test('restructures the DOM in one batch the way editors do (issue #117 sequence)', async () => {
 	// CKEditor's list exit, in one synchronous block (one MutationObserver batch).
 	await pageA.evaluate(() => {
 		const span = document.getElementById('spanx');
@@ -68,13 +68,13 @@ test.fails('restructures the DOM in one batch the way editors do (issue #117 seq
 	expect(await pageB.evaluate(() => document.body.innerHTML)).toBe(await pageA.evaluate(() => document.body.innerHTML));
 });
 
-test.fails('keeps editing the restructured text node in sync', async () => {
+test('keeps editing the restructured text node in sync', async () => {
 	await pageA.evaluate(() => (document.getElementById('spanx').lastChild.data += 'a'));
 	expect(await waitForFunction(pageB, () => document.getElementById('spanx')?.textContent === 'TEXTa', 5000)).toBe(true);
 	expect(await pageA.evaluate(() => document.getElementById('spanx').textContent)).toBe('TEXTa');
 });
 
-test.fails('survives a reload (the stored document is consistent)', async () => {
+test('survives a reload (the stored document is consistent)', async () => {
 	await env.reloadStrate(pageA);
 	expect(await waitForFunction(pageA, () => document.getElementById('spanx')?.textContent === 'TEXTa', 5000)).toBe(true);
 });

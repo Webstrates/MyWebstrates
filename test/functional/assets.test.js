@@ -6,12 +6,10 @@
 // Server-side cases (searchable CSVs, shared files and caches, permissions, ZIP bombs) do not
 // apply.
 //
-// Known failures (test.fails, also on main):
-// - webstrate.assets does not show added or deleted assets: a comma instead of && in
-//   coreDocument.processPatches (`... && mimeType, assetPatch.values[0].id`) throws in the
-//   change listener, so automerge.contentDoc is not updated. The stored document is right, so
-//   the lists here come from ?assets, which the service worker reads from the document.
-// - deleteAsset checks `if (toRemove)`, so the asset at index 0 is never deleted.
+// Fixed (both also on main): webstrate.assets did not show added or deleted assets (an
+// exception in the change listener left automerge.contentDoc stale), and deleteAsset never
+// deleted the asset at index 0 (`if (toRemove)`). The lists here come from ?assets, which the
+// service worker reads from the stored document.
 
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js';
@@ -66,7 +64,7 @@ test('an asset added with addAssetFromFile is listed on both pages', async () =>
 	expect(await eventually(() => hasAsset(pageB, 'hello.txt'))).toBe(true);
 });
 
-test.fails('webstrate.assets lists an added asset', async () => {
+test('webstrate.assets lists an added asset', async () => {
 	expect(await waitForFunction(pageB, () => Object.values(webstrate.assets).some((a) => a.fileName === 'hello.txt'), 5000)).toBe(true);
 });
 
@@ -151,7 +149,7 @@ test('a copy at HEAD does not carry over deleted assets', async () => {
 	await copy.close();
 });
 
-test.fails('the first asset can be deleted too', async () => {
+test('the first asset can be deleted too', async () => {
 	const [first] = JSON.parse((await fetchFrom(pageA, url, '?assets')).text);
 	await pageA.evaluate((name) => webstrate.deleteAsset(name), first.fileName);
 	expect(await eventually(async () => !(await hasAsset(pageB, first.fileName)))).toBe(true);

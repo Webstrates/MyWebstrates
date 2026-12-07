@@ -58,7 +58,7 @@ function toHTML(elem, xmlNs, scripts) {
 			fragment.appendChild(toHTML(elem[i], xmlNs, scripts));
 
 			// If object set element attributes
-		} else if (isPlainObject(elem[i])) {
+		} else if (isPlainObject(elem[i]) && !selector) {
 			if (name) {
 
 				name = coreUtils.sanitizeString(name);
@@ -109,13 +109,14 @@ function toHTML(elem, xmlNs, scripts) {
 				}
 			}
 
-			// If string or number insert text node
-		} else if (typeof elem[i] == 'number' || typeof elem[i] == 'string') {
-			fragment.appendChild(document.createTextNode(elem[i]));
-
 			// If is an element append to fragment
-		} else if (elem[i].nodeType) {
+		} else if (elem[i] && elem[i].nodeType) {
 			fragment.appendChild(elem[i]);
+
+			// Otherwise insert a text node. Browsers only write strings, but other peers may write any
+			// value (even a second attribute object), which must not break the strate.
+		} else {
+			fragment.appendChild(document.createTextNode(coreUtils.toText(elem[i])));
 		}
 	}
 
@@ -150,7 +151,10 @@ function addChildren(/*DOM*/ elem, /*function*/ filter, /*JsonML*/ jml) {
 
 	for (let i=0; i<childNodes.length; i++) {
 		const child = fromHTML(childNodes[i], filter);
-		if (child) {
+		// Only children that are not in the document at all (null: transient or unsupported nodes) are
+		// left out. Empty text nodes have a PathTree node too, so leaving them out would shift the
+		// paths of their later siblings.
+		if (child !== null) {
 			jml.push(child);
 		}
 	}
@@ -225,7 +229,8 @@ function fromHTML(elem, filter) {
 						for (i=0; i<childNodes.length; i++) {
 							child = childNodes[i];
 							child = fromHTML(child, filter);
-							if (child && 'string' === typeof child) {
+							// Empty strings are kept too (see addChildren).
+							if ('string' === typeof child) {
 								// unwrap comment blocks
 								child = child.replace('<!--', '').replace('-->', '');
 								jml.push(child);

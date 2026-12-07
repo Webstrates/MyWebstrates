@@ -62,6 +62,11 @@ function PathTree(DOMNode, parentPathTree, overwrite) {
 
 	var childNodes = DOMNode.hasChildNodes() ? DOMNode.childNodes :
 		(DOMNode.content && DOMNode.content.childNodes) || [];
+	// Iframe (and frame) children are never part of the document (see coreJsonML.fromHTML).
+	if (DOMNode.nodeType === document.ELEMENT_NODE
+		&& ['IFRAME', 'FRAME'].includes((DOMNode.tagName || '').toUpperCase())) {
+		childNodes = [];
+	}
 	Array.from(childNodes).forEach(function(childNode) {
 		var childPathNode = PathTree.create(childNode, this, overwrite);
 		if (childPathNode) {
@@ -71,20 +76,50 @@ function PathTree(DOMNode, parentPathTree, overwrite) {
 }
 
 /**
- * Check whether a DOM Node should be persisted on the server (i.e. whether it's transient or not).
- * For a DOM Node to be transient, it has to be an element (i.e. not a text node), exist outside of
- * a template tag, as well as not be in the list of transient elements (config.transientElements).
+ * Check whether a DOM Node can be part of the document at all: coreJsonML.fromHTML has no JsonML
+ * for processing instructions (and other node types), nor for comments containing "DOCTYPE".
+ * Given a PathTree node, they would shift the paths of their later siblings.
+ * @param  {DOMNode} DOMNode DOM Node to check.
+ * @return {boolean}         True if the DOM Node can be in the document.
+ * @private
+ */
+function isRepresentable(DOMNode) {
+	switch (DOMNode.nodeType) {
+		case document.ELEMENT_NODE:
+		case document.TEXT_NODE:
+		case document.CDATA_SECTION_NODE:
+			return true;
+		case document.COMMENT_NODE:
+			return (DOMNode.nodeValue || '').indexOf('DOCTYPE') === -1;
+		default:
+			return false;
+	}
+}
+
+/**
+ * Check whether a DOM Node should be persisted (i.e. whether it's transient or not). For a DOM Node
+ * to be transient, it has to be an element or a comment (i.e. not a text node), exist outside of a
+ * template tag, as well as pass the check in config.isTransientElement. Comments are document
+ * nodes (['!', ...]) like elements, so protected mode has to be able to make them transient too.
  * @param  {DOMNode} DOMNode DOM Node to check.
  * @return {boolean}         True if the DOM Node is transient.
  * @private
  */
 function isTransientElement(DOMNode) {
-	// Only elements can be transient
-	return DOMNode.nodeType === document.ELEMENT_NODE
-		// Nothing in templates can be transient
-		&& !coreUtils.elementIsTemplateDescendant(DOMNode)
-		// Only elements passing a function defined in config.isTransientElement are transient.
-		&& config.isTransientElement && config.isTransientElement(DOMNode);
+	// Elements and comments can be transient (text nodes never are, so text edits persist even in
+	// protected documents).
+	const isElement = DOMNode.nodeType === document.ELEMENT_NODE;
+	if (!isElement && DOMNode.nodeType !== document.COMMENT_NODE) return false;
+	// Nothing in templates can be transient
+	if (coreUtils.elementIsTemplateDescendant(DOMNode) || !config.isTransientElement) return false;
+	// Only nodes passing a function defined in config.isTransientElement are transient. Strates may
+	// define one that only expects elements (e.g. calling DOMNode.matches()); comments then persist.
+	if (isElement) return !!config.isTransientElement(DOMNode);
+	try {
+		return !!config.isTransientElement(DOMNode);
+	} catch (error) {
+		return false;
+	}
 }
 
 /**
@@ -96,8 +131,10 @@ function isTransientElement(DOMNode) {
  */
 PathTree.create = function(DOMNode, parentPathTree, overwrite) {
 	// Transient elements are not supposed to be persisted, and should thus not be part of the
-	// PathTree. Unless the transient element is in a <template>.
-	if (isTransientElement(DOMNode) || (!parentPathTree && DOMNode !== document.documentElement)) {
+	// PathTree. Unless the transient element is in a <template>. Nodes the document cannot hold are
+	// local only, like transient elements.
+	if (isTransientElement(DOMNode) || !isRepresentable(DOMNode)
+		|| (!parentPathTree && DOMNode !== document.documentElement)) {
 		return;
 	}
 

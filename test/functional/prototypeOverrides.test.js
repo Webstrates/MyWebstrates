@@ -5,9 +5,9 @@
 // (on 'loaded', after Webstrates) must get called, and the nodes must keep their webstrate
 // objects.
 //
-// Known failures (test.fails, also on main): MyWebstrates wraps cloneNode on Element.prototype
-// (nodeObjects.js), so a cloneNode override on Node.prototype is skipped for elements, and an
-// importNode override on Document.prototype is not called either. Upstream fixed this.
+// These overrides used to be skipped (also on main): MyWebstrates wrapped cloneNode on
+// Element.prototype, and importNode as an own property of the document. Both now sit on the
+// prototypes that define them, as upstream.
 
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { sleep, twoPagesOnNewStrate, waitForFunction } from './harness.js';
@@ -47,11 +47,11 @@ afterAll(async () => {
 	await env?.stop();
 });
 
-test.fails('a cloneNode override in strate code gets called', async () => {
+test('a cloneNode override in strate code gets called', async () => {
 	expect(await waitForFunction(page, () => window.__overrides.cloneNode > 0, 5000)).toBe(true);
 });
 
-test.fails('an importNode override in strate code gets called', async () => {
+test('an importNode override in strate code gets called', async () => {
 	expect(await waitForFunction(page, () => window.__overrides.importNode > 0, 5000)).toBe(true);
 });
 

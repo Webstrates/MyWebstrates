@@ -38,6 +38,7 @@ coreEvents.createEvent('DOMAttributeTextInsertion', { idempotent: true });
 coreEvents.createEvent('DOMTextNodeInsertion', { idempotent: true });
 coreEvents.createEvent('DOMAttributeTextDeletion', { idempotent: true });
 coreEvents.createEvent('DOMTextNodeDeletion', { idempotent: true });
+coreEvents.createEvent('DOMWidSet', { idempotent: true });
 
 const jsonml = {
 	TAG_NAME_INDEX: 0,
@@ -88,6 +89,8 @@ function setAttribute(rootElement, path, cleanAttributeName, newValue) {
 	// The __wid attribute is a unique ID assigned each node and should not be in the DOM.
 	if (cleanAttributeName === '__wid') {
 		coreUtils.setWidOnElement(childElement, newValue);
+		// An element from another client usually gets its wid after it was inserted.
+		coreEvents.triggerEvent('DOMWidSet', childElement);
 		return;
 	}
 
@@ -142,8 +145,9 @@ function insertNode(rootElement, path, value) {
 
 	const namespace = getNamespace(parentElement);
 	let newElement;
-	newElement = typeof value === 'string' ?
-		document.createTextNode(value) : coreJsonML.toHTML(value, namespace);
+	// Anything but an element is a text node: other peers may write values that are not strings.
+	newElement = !Array.isArray(value) ?
+		document.createTextNode(coreUtils.toText(value)) : coreJsonML.toHTML(value, namespace);
 
 	// childElement may be undefined, and if so we insert newElement at the end of the list. If
 	// chidElement is defined, however, we insert the element before childElement.
@@ -577,7 +581,10 @@ function applyOp(originalOp, rootElement) {
 	let lds = []
 	if ('d' in op) {
 		// We don't know if it's a string or list delete
-		let [childElement, /*childIndex*/, parentElement, indexType] = corePathTree.PathTree.elementAtPath(rootElement, op.p.slice(0, op.p.length-1));
+		// The parent of the deleted range; for children of the root element, the root itself.
+		let [childElement] = op.p.length > 1
+			? corePathTree.PathTree.elementAtPath(rootElement, op.p.slice(0, op.p.length-1))
+			: [rootElement];
 		if (childElement && childElement.nodeName && childElement.nodeName === '#text') {
 			op = {p: op.p, sd: childElement.nodeValue.substring(op.p[op.p.length-1], op.p[op.p.length-1]+op.d)};
 		} else {
@@ -656,12 +663,20 @@ function applyOpFromOpsEvent(ops) {
 	// creation of new operations, leading to a livelock for all clients.
 	coreMutation.pause();
 
-	ops.forEach((op) => {
-		applyOp(op, savedRootElement);
-	});
-
-	// And re-enable MuationObservers.
-	coreMutation.resume();
+	try {
+		ops.forEach((op) => {
+			// An op that cannot be applied (e.g. from a document no browser would write) must not stop
+			// the others, nor leave the mutation observers paused.
+			try {
+				applyOp(op, savedRootElement);
+			} catch (error) {
+				console.error('Could not apply op', op, error);
+			}
+		});
+	} finally {
+		// And re-enable MuationObservers.
+		coreMutation.resume();
+	}
 }
 
 let bufferedOps = [];

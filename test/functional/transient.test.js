@@ -109,10 +109,9 @@ test('other regular tags are still visible on all clients', async () => {
 	expect(await waitForFunction(pageB, () => document.body.querySelector('body > span + other'))).toBe(true);
 });
 
-// Added upstream after the fork (d2a1636): elements with a bare `transient` attribute are
-// transient, and the attribute itself never syncs. MyWebstrates' default only covers the
-// <transient> tag (index.js), so these are known failures (test.fails) until it adopts this.
-test.fails('an element with the transient attribute is not visible to other clients', async () => {
+// Added upstream after the fork (d2a1636), and adopted: elements with a bare `transient`
+// attribute are transient, and the attribute itself never syncs.
+test('an element with the transient attribute is not visible to other clients', async () => {
 	await pageA.evaluate(() => {
 		const d = document.createElement('div');
 		d.id = 'transient-attribute-div';
@@ -135,7 +134,7 @@ test('an element whose transient attribute is removed before insertion is persis
 	expect(await waitForFunction(pageB, () => document.querySelector('#no-longer-transient-div'))).toBe(true);
 });
 
-test.fails('adding the transient attribute to a persisted element does not sync the attribute', async () => {
+test('adding the transient attribute to a persisted element does not sync the attribute', async () => {
 	await pageA.evaluate(() => document.body.appendChild(Object.assign(document.createElement('span'), { id: 'synced-span' })));
 	expect(await waitForFunction(pageB, () => document.querySelector('#synced-span'))).toBe(true);
 	await pageA.evaluate(() => document.querySelector('#synced-span').setAttribute('transient', ''));

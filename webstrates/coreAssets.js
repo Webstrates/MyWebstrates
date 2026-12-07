@@ -117,7 +117,7 @@ globalObject.publicObject.deleteAsset = (assetName, callback) => {
 				break;
 			}
 		}
-		if (toRemove) doc.assets.splice(toRemove, 1);
+		if (toRemove !== undefined) doc.assets.splice(toRemove, 1);
 	});
 	if (callback) callback();
 };

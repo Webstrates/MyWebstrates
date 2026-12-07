@@ -89,9 +89,28 @@ test('a restore spanning several edits restores the content exactly, on both pag
 	}
 });
 
-// Known failure: convertTagOrNumberToVersionHash rejects version 0 (`version < 1`), the
-// first version in the history. Upstream had the same class of bug (0 is falsy) and fixed it.
-test.fails('restoring to version 0 works', async () => {
+test('untag() removes a tag by label, and all tags of a version by number', async () => {
+	await pageA.evaluate(async () => {
+		await webstrate.tag('to-remove');
+		await webstrate.tag('also-to-remove');
+	});
+	const version = await pageA.evaluate(() => webstrate.version);
+	await pageA.evaluate(() => webstrate.untag('to-remove'));
+	expect(await waitForFunction(pageB, () => !('to-remove' in webstrate.tags) && 'also-to-remove' in webstrate.tags, 5000)).toBe(true);
+	await pageA.evaluate((v) => webstrate.untag(v), version);
+	expect(await waitForFunction(pageB, () => !('also-to-remove' in webstrate.tags), 5000)).toBe(true);
+});
+
+// Version 0 is the empty document from before the strate was created (as upstream). Restoring to
+// it empties the strate, but keeps html, head and body. It used to be rejected (`version < 1`).
+test('restoring to version 0 empties the strate', async () => {
 	const error = await pageA.evaluate(() => webstrate.restore(0).then(() => null, (e) => e.message));
 	expect(error).toBeNull();
+	for (const page of [pageA, pageB]) {
+		expect(await waitForFunction(page, () => document.body && document.head && document.body.childNodes.length === 0
+			&& document.head.childNodes.length === 0, 5000)).toBe(true);
+	}
+	// The strate still works.
+	await pageA.evaluate(() => (document.body.innerHTML = '<p id="again">again</p>'));
+	expect(await waitForFunction(pageB, () => document.getElementById('again'), 5000)).toBe(true);
 });

@@ -9,11 +9,10 @@
 //    attribute names, documents that are not JsonML), written straight into the Automerge
 //    document, as any peer can.
 //
-// Known failures (test.fails, all also on main with automerge-repo 2): a non-string attribute
-// value or text node in the document breaks the strate. Applying it throws (coreUtils.escape /
-// unescape: value.replace is not a function), the writer's later DOM edits are no longer saved,
-// other pages get nothing more, and the strate does not load again. Any peer can write such a
-// document, so one bad write bricks a strate.
+// A non-string attribute value or text node in the document used to break the strate (also on
+// main): applying it threw (value.replace is not a function), the writer's later DOM edits were
+// no longer saved, other pages got nothing more, and the strate did not load again. Any peer can
+// write such a document. Such values are now shown as text (objects as JSON).
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { sleep, startEnvironment, waitForFunction } from './harness.js';
@@ -277,7 +276,7 @@ describe('documents no browser can produce', () => {
 		expect(await stillSyncs(pageA, pageB)).toBe(true);
 	}
 
-	test.fails('attribute values of every JSON type (the DOM only has strings)', async () => {
+	test('attribute values of every JSON type (the DOM only has strings)', async () => {
 		await writeRaw(pageA, ({ root }) => {
 			Object.assign(root[1], { 'number-value': 42, 'object-value': { deep: ['er'] }, 'array-value': [1, 2, 3], 'null-value': null,
 				'false-value': false, 'true-value': true });
@@ -286,8 +285,7 @@ describe('documents no browser can produce', () => {
 		await pageBSurvives();
 	});
 
-	// Known failure (also on main): see the top of the file.
-	test.fails('non-string attribute values are shown as strings', async () => {
+	test('non-string attribute values are shown as strings', async () => {
 		await writeRaw(pageA, ({ root }) => (root[1]['late-number'] = 7));
 		expect(await waitForFunction(pageB, () => document.getElementById('root')?.getAttribute('late-number') === '7', 5000)).toBe(true);
 	});
@@ -315,7 +313,7 @@ describe('documents no browser can produce', () => {
 		await pageBSurvives();
 	});
 
-	test.fails('text nodes that are not strings', async () => {
+	test('text nodes that are not strings', async () => {
 		await writeRaw(pageA, ({ root }) => {
 			for (const value of [7, 42.5, null, false, { toString: 'nope' }, ['nested']]) root.push(value);
 		});

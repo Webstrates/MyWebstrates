@@ -189,13 +189,15 @@ coreEvents.addEventListener('populated', targetElement => {
 		return element;
 	});
 
-	const cloneNode = Element.prototype.cloneNode;
-	Element.prototype.cloneNode = function(deep, ...unused) {
-		const element = cloneNode.call(this, deep, ...unused);
-		coreUtils.recursiveForEach(element, childNode => {
+	// Installed on Node.prototype (where cloneNode is defined), so overrides that strate code
+	// installs there later wrap this one instead of being skipped for elements.
+	const cloneNode = Node.prototype.cloneNode;
+	Node.prototype.cloneNode = function(deep, ...unused) {
+		const node = cloneNode.call(this, deep, ...unused);
+		coreUtils.recursiveForEach(node, childNode => {
 			attachWebstrateObjectToNode(childNode, true);
 		});
-		return element;
+		return node;
 	};
 
 	coreEvents.triggerEvent('webstrateObjectsAdded', targetElement);
@@ -206,6 +208,12 @@ coreEvents.addEventListener('DOMNodeInserted', node => {
 		// The second argument is whether to trigger the webstrateObjectAdded event. We do want that.
 		attachWebstrateObjectToNode(childNode, true);
 	});
+}, coreEvents.PRIORITY.IMMEDIATE);
+
+// Elements from other clients usually get their wid after being inserted: add webstrate.id then.
+coreEvents.createEvent('DOMWidSet', { idempotent: true });
+coreEvents.addEventListener('DOMWidSet', node => {
+	attachWebstrateObjectToNode(node, true);
 }, coreEvents.PRIORITY.IMMEDIATE);
 
 coreEvents.addEventListener('DOMTextNodeInsertion', node => {

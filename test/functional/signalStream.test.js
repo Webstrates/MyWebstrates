@@ -6,14 +6,14 @@
 // config.peerConnectionConfig.iceServers, so no STUN server is contacted: pages in one browser
 // connect over host candidates.
 //
-// Known failures (test.fails, all also on main): the bugs upstream fixed after the fork. Stream
-// handshakes are duplicated (a listener fires several times per streamer, connections are made
-// more than once per direction), and stopStreamSignal does not stop the streamer it is given.
-// "A page leaving" passes in Chrome (it failed on main), but is flaky in Firefox (1 of 3 runs
-// passed), likely through the duplicated handshakes, so it is skipped there.
+// These used to fail (also on main), fixed as upstream did after the fork: stream handshakes were
+// duplicated (a listener fired several times per streamer, connections were made more than once
+// per direction), and stopStreamSignal and off('signalStream') removed the first registration
+// instead of the given one. "A page leaving" was flaky in Firefox before the fix (1 of 3 runs
+// passed), so it is skipped there.
 
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { FIREFOX, startEnvironment, waitForFunction } from './harness.js';
+import { FIREFOX, sleep, startEnvironment, waitForFunction } from './harness.js';
 
 let env;
 
@@ -87,7 +87,7 @@ describe('two pages', () => {
 	const calls = (page) => page.evaluate(() => ({ listen: (window.__listenCalls || []).slice(), streamer: (window.__streamerCalls || []).slice() }));
 	const resetCalls = (page) => page.evaluate(() => ((window.__listenCalls = []), (window.__streamerCalls = [])));
 
-	test.fails('removing a signalStream listener removes that listener, not the first one', async () => {
+	test('removing a signalStream listener removes that listener, not the first one', async () => {
 		await Promise.all([resetCalls(pageA), resetCalls(pageB)]);
 		await addStreamer(pageA, 'streamer');
 		await addListener(pageB, 'first');
@@ -108,11 +108,14 @@ describe('two pages', () => {
 		await stopStreamer(pageA, 'streamer2');
 	});
 
-	test.fails('stopStreamSignal stops the requested streamer, not the first one', async () => {
+	test('stopStreamSignal stops the requested streamer, not the first one', async () => {
 		await Promise.all([resetCalls(pageA), resetCalls(pageB)]);
 		await addStreamer(pageA, 's1');
 		await addStreamer(pageA, 's2');
 		await stopStreamer(pageA, 's2');
+		// s2's registration broadcast may still be on its way; a listener added before it lands hears
+		// of s2 too, which is right (the listener cannot know s2 stopped).
+		await sleep(1000);
 		await addListener(pageB, 'listener');
 		expect(await waitForCalls(pageA, (logs) => logs.streamer.length >= 1)).toBe(true);
 		expect((await calls(pageA)).streamer).toEqual(['s1']);
@@ -121,7 +124,7 @@ describe('two pages', () => {
 		await removeListener(pageB, 'listener');
 	});
 
-	test.fails('a second listener gets its own connection without duplicating the first', async () => {
+	test('a second listener gets its own connection without duplicating the first', async () => {
 		await pageA.evaluate(() => {
 			window.__accepts = [];
 			const canvas = Object.assign(document.createElement('canvas'), { width: 160, height: 120 });
@@ -192,7 +195,7 @@ describe('more than two pages (upstream issue #61)', () => {
 			conns: window.__mesh.conns.map((c) => ({ side: c.side, peer: c.peer, connected: c.stub.isConnected() })),
 		}));
 
-	test.fails('every page holds exactly one live connection per direction to each other page', async () => {
+	test('every page holds exactly one live connection per direction to each other page', async () => {
 		const complete = (peers) => {
 			const m = window.__mesh;
 			const distinct = (list) => new Set(list).size;

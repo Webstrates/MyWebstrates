@@ -43,7 +43,7 @@ versioningModule.diffFromNewToOld = async (handle, version) => {
 	let oldHeads;
 	if (typeof version === 'number') {
 		const versionIndex = version;
-		if (version >= allChanges.length || version < 1) {
+		if (version >= allChanges.length || version < 0) {
 			throw new Error("Invalid version number");
 		}
 		oldHeads = allChanges[versionIndex];
@@ -64,7 +64,7 @@ versioningModule.diffFromNewToOld = async (handle, version) => {
 async function convertTagOrNumberToVersionHash(version) {
 	if (typeof version === 'number') {
 		const allChanges = automerge.contentHandle.history();
-		if (version >= allChanges.length || version < 1) {
+		if (version >= allChanges.length || version < 0) {
 			throw new Error("Invalid version number");
 		}
 		let heads = allChanges[version];
@@ -87,9 +87,42 @@ async function convertTagOrNumberToVersionHash(version) {
 
 versioningModule.restore = async (handle, version) => {
 	const diffFromNewToOld = await versioningModule.diffFromNewToOld(handle, version);
-	coreRepo.change(handle, (doc) => {
-		AutomergeCore.applyPatches(doc, diffFromNewToOld);
+	// Version 0 is the empty document from before the strate was created. Restoring to it (or any
+	// other version without a DOM) empties the strate, but keeps the html, head and body elements.
+	const restoresDOM = !diffFromNewToOld.some((patch) => patch.action === 'del' && patch.path.length === 1
+		&& patch.path[0] === 'dom');
+	await coreRepo.change(handle, (doc) => {
+		if (restoresDOM) {
+			AutomergeCore.applyPatches(doc, diffFromNewToOld);
+		} else {
+			emptyDocument(doc);
+		}
 	});
+}
+
+/**
+ * Removes all content from a document, except the html, head and body elements (and their wids).
+ * @param doc Content document (in a change).
+ */
+function emptyDocument(doc) {
+	const emptyElement = (element) => {
+		for (const name of Object.keys(element[1] || {})) {
+			if (name !== '__wid') delete element[1][name];
+		}
+	};
+	const html = doc.dom;
+	emptyElement(html);
+	for (let i = html.length - 1; i >= 2; i--) {
+		const child = html[i];
+		if (Array.isArray(child) && ['head', 'body'].includes(String(child[0]).toLowerCase())) {
+			emptyElement(child);
+			child.splice(2);
+		} else {
+			html.splice(i, 1);
+		}
+	}
+	doc.assets?.splice(0);
+	for (const key of Object.keys(doc.data || {})) delete doc.data[key];
 }
 
 
@@ -102,6 +135,27 @@ Object.defineProperty(globalObject.publicObject, 'tag', {
 				contentDocId: automerge.contentHandle.documentId,
 				versionHash: versioningModule.currentVersionHash()
 			};
+		});
+	}
+});
+
+/**
+ * Removes a tag, given its label, or all tags of a version, given its number (as upstream).
+ */
+Object.defineProperty(globalObject.publicObject, 'untag', {
+	value: async (tagOrVersion) => {
+		let versionHash;
+		if (typeof tagOrVersion === 'number') {
+			versionHash = await convertTagOrNumberToVersionHash(tagOrVersion);
+		}
+		await coreRepo.change(automerge.rootHandle, doc => {
+			const tags = doc.meta.tags;
+			if (!tags) return;
+			for (const label of Object.keys(tags)) {
+				if (versionHash === undefined ? label === tagOrVersion : tags[label].versionHash === versionHash) {
+					delete tags[label];
+				}
+			}
 		});
 	}
 });
@@ -167,7 +221,7 @@ versioningModule.copy = async (options = {local: false, version: undefined}) => 
 	let sourceDoc = await automerge.contentHandle.doc();
 	let rootDoc = await automerge.rootHandle.doc();
 
-	if (options.version) {
+	if (options.version !== undefined) {
 		const version = await convertTagOrNumberToVersionHash(options.version);
 		// view() returns a handle on the old version, not the document itself.
 		sourceDoc = automerge.contentHandle.view([version]).doc();

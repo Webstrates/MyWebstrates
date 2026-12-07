@@ -153,7 +153,9 @@ function characterDataMutation(mutation, targetPathNode) {
 		mutation.target.futureContents = newValue;
 	}
 	ops = coreUtils.patchesToOps(path, oldValue, newValue);
-	if (isComment) {
+	// There are no ops if the document already has the new value (e.g. the node was inserted
+	// with it in the same delivery).
+	if (isComment && ops.length > 0) {
 		ops[0].p.splice(ops[0].p.length - 1, 0, 1);
 	}
 

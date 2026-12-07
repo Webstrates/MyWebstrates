@@ -67,18 +67,22 @@ function saveChange(changeFn, context) {
 	}
 }
 
-coreDocumentModule.handlePatches = function(patches) {
+coreDocumentModule.handlePatches = function(patches, doc) {
 	coreOpCreator.suppressAddingWids = true;
-	processPatches(patches);
-	coreOpCreator.suppressAddingWids = false;
+	try {
+		processPatches(patches, doc);
+	} finally {
+		coreOpCreator.suppressAddingWids = false;
+	}
 }
 
 
 /**
  * Called as a result of an incoming sync message.
  * @param patches
+ * @param doc The content document after the patches.
  */
-function processPatches(patches) {
+function processPatches(patches, doc) {
 	patches = coreUtils.consolidateAutomergePatches(patches);
 	let assetPatch;
 	let hasDataPatch = false;
@@ -97,20 +101,20 @@ function processPatches(patches) {
 		let first = path.shift();
 		switch (first) {
 			case 'dom':
-				let patchOps = generateOpsFromPatch(patch);
+				let patchOps = generateOpsFromPatch(patch, doc);
 				if (patchOps) coreEvents.triggerEvent('receivedOps', patchOps);
 			case 'meta':
 				break;
 			case 'assets':
 				if (patch.action === 'del') {
 					handleUpdateToAssets(patch);
-					return;
+					break;
 				} else if (patch.action === 'insert') { //We have to consolidate the subsequent puts into one patch
 					assetPatch = structuredClone(patch);
 				} else if (assetPatch && patch.action == 'put' && assetPatch.path[0] === patch.path[0]) {
 					assetPatch.values[0][patch.path[1]] = patch.value;
 				}
-				if (assetPatch && assetPatch.values[0].fileName && assetPatch.values[0].fileSize && assetPatch.values[0].mimeType, assetPatch.values[0].id) {
+				if (assetPatch && assetPatch.values[0].fileName && assetPatch.values[0].fileSize && assetPatch.values[0].mimeType && assetPatch.values[0].id) {
 					handleUpdateToAssets(assetPatch);
 					assetPatch = undefined;
 				}
@@ -143,7 +147,15 @@ let noTag; // Automerge will insert a new element with no tagname and then updat
  * @param patch
  * @returns {*[]} Array of ops.
  */
-function generateOpsFromPatch(patch) {
+function generateOpsFromPatch(patch, doc) {
+	// Browsers only write strings as attribute values, but other peers may write objects or lists.
+	// A patch inside such a value sets the whole attribute again (shown as JSON).
+	const attributeIndex = patch.path.findIndex((key) => typeof key === 'string');
+	if (doc && attributeIndex !== -1 && attributeIndex < patch.path.length - 1) {
+		const attributePath = patch.path.slice(0, attributeIndex + 1);
+		const value = attributePath.reduce((node, key) => node?.[key], doc.dom);
+		if (typeof value !== 'string') return [{p: attributePath, oi: value}];
+	}
 	return coreUtils.generateOpsFromAutomergePatch(patch);
 }
 

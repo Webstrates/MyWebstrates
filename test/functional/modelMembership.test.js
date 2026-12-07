@@ -6,9 +6,9 @@
 // document (breaking every later load), a __proto__ attribute silently vanished from the model,
 // and DOM children of an iframe shifted the paths of everything after them.
 //
-// Known failures (test.fails, also on main with automerge-repo 2): after a comment containing
-// "DOCTYPE" or a processing instruction, the content after it is missing once the page reloads.
-// Upstream fixed this by treating such nodes as local-only (transient).
+// After a comment containing "DOCTYPE" or a processing instruction, the content after it used to
+// be missing once the page reloaded (also on main). Fixed as upstream did: such nodes are local
+// only, like transient elements.
 //
 // Each case gets a fresh strate (upstream shares one), so one broken case does not fail the rest.
 
@@ -71,7 +71,7 @@ test('empty comments are part of the document', async () => {
 	await expectPagesAgree();
 });
 
-test.fails('a comment containing "DOCTYPE" does not corrupt the document', async () => {
+test('a comment containing "DOCTYPE" does not corrupt the document', async () => {
 	await freshStrate();
 	await pageA.evaluate(() => {
 		document.body.appendChild(document.createComment(' DOCTYPE html PUBLIC x '));
@@ -86,7 +86,7 @@ test.fails('a comment containing "DOCTYPE" does not corrupt the document', async
 	await expectPagesAgree();
 });
 
-test.fails('a processing instruction does not corrupt the document either', async () => {
+test('a processing instruction does not corrupt the document either', async () => {
 	await freshStrate();
 	await pageA.evaluate(() => {
 		document.body.appendChild(document.createProcessingInstruction('pit', 'pidata'));

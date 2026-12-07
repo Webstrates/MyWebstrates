@@ -76,6 +76,21 @@ const internalDocumentOverrides = new Map();
 
 
 /**
+ * The object in obj's prototype chain that has property as its own property.
+ * @param  {Object} obj      Object.
+ * @param  {string} property Name of property.
+ * @return {Object}          The owner, or null.
+ * @private
+ */
+const getPropertyOwner = (obj, property) => {
+	while (obj) {
+		if (Object.prototype.hasOwnProperty.call(obj, property)) return obj;
+		obj = Object.getPrototypeOf(obj);
+	}
+	return null;
+};
+
+/**
  * Override a property on the document object, either internally or internally and externally.
  * @param  {string} property Name of property to override on document.
  * @param  {enum} context    Context, either CONTEXT.INTERNAL or CONTEXT.BOTH.
@@ -99,10 +114,18 @@ coreDOMModule.overrideDocument = (property, context, value) => {
 			// original function as the first argument. This, for instance, allows somebody to override
 			// document.createElement and still have access to the original createElement function from
 			// within the new implementation.
-			const originalProperty = coreDOMModule.externalDocument[property]
-				.bind(coreDOMModule.externalDocument);
-			coreDOMModule.externalDocument[property] = value.bind(coreDOMModule.externalDocument,
-				originalProperty);
+			// The override is installed where the property resides: on the document if it has its own,
+			// otherwise on the prototype that defines it (e.g. Document.prototype for importNode). An
+			// own property on the document would shadow overrides that strate code later installs on
+			// the prototype (e.g. `Document.prototype.importNode = ...`); this way they wrap ours.
+			const externalDocument = coreDOMModule.externalDocument;
+			const owner = getPropertyOwner(externalDocument, property) || externalDocument;
+			const originalProperty = owner[property];
+			owner[property] = function(...args) {
+				// Other documents (e.g. from createHTMLDocument) share the prototype.
+				const target = this instanceof Document ? this : externalDocument;
+				return value.call(target, originalProperty.bind(target), ...args);
+			};
 		} else {
 			coreDOMModule.externalDocument[property] = value;
 		}

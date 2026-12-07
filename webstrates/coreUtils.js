@@ -338,7 +338,7 @@ coreUtilsModule.sanitizeString = (string) => {
  * @return {string}       Escaped string.
  * @public
  */
-coreUtilsModule.escape = value => value && value.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+coreUtilsModule.escape = value => value && coreUtilsModule.toText(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 
 /**
  * Replaces &amp; and &quot; with their respective characters (& and ").
@@ -346,7 +346,25 @@ coreUtilsModule.escape = value => value && value.replace(/&/g, '&amp;').replace(
  * @return {string}       Unescaped string.
  * @public
  */
-coreUtilsModule.unescape = value => value && value.replace(/&amp;/g, '&').replace(/&quot;/g, '"');
+coreUtilsModule.unescape = value => value && coreUtilsModule.toText(value).replace(/&amp;/g, '&').replace(/&quot;/g, '"');
+
+/**
+ * The text the DOM shows for a value from the document. Browsers only write strings, but any peer
+ * can write numbers, booleans, null or objects, and those must not break the strate.
+ * @param  {*} value Value from the document.
+ * @return {string}  The value as a string ('' for null and undefined, JSON for objects).
+ * @public
+ */
+coreUtilsModule.toText = value => {
+	if (typeof value === 'string') return value;
+	if (value === null || value === undefined) return '';
+	if (typeof value !== 'object') return String(value);
+	try {
+		return JSON.stringify(value);
+	} catch (e) {
+		return '';
+	}
+};
 
 /**
  * Replaces "." with &dot;.

@@ -5,9 +5,9 @@
 // transient elements; the same wid on both pages. `permissions` is left out of the window
 // object's keys: MyWebstrates has no permissions.
 //
-// Known failures (test.fails, also on main): webstrate.untag does not exist; on the other page,
-// element.webstrate.id is missing (the element has the wid, as __wid, but its webstrate object
-// does not get it).
+// Fixed (both also on main): webstrate.untag did not exist; on the other page,
+// element.webstrate.id was missing (the element had the wid, as __wid, but its webstrate object
+// did not get it).
 
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { twoPagesOnNewStrate, waitForFunction } from './harness.js';
@@ -34,7 +34,7 @@ test('the webstrate object on window has the expected properties', async () => {
 	expect(await pageA.evaluate(() => typeof window.webstrate.webstrateId)).toBe('string');
 });
 
-test.fails('webstrate.untag exists', async () => {
+test('webstrate.untag exists', async () => {
 	expect(await pageA.evaluate(() => typeof window.webstrate.untag)).toBe('function');
 });
 
@@ -59,7 +59,7 @@ test('a transient element and its children get no wid when inserted', async () =
 	expect(await waitForFunction(pageA, () => document.querySelector('transient > div').webstrate.id, 500)).toBe(false);
 });
 
-test.fails('an inserted element has the same wid on the other page', async () => {
+test('an inserted element has the same wid on the other page', async () => {
 	await pageA.evaluate(() => document.body.appendChild(Object.assign(document.createElement('div'), { id: 'wid-check' })));
 	expect(await waitForFunction(pageB, () => document.getElementById('wid-check'), 5000)).toBe(true);
 	const widA = await pageA.evaluate(() => document.getElementById('wid-check').webstrate.id);

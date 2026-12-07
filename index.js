@@ -53,8 +53,17 @@ coreJsonML.setDocument(documentProxy);
 protectedMode.setDocument(documentProxy);
 
 window.config = {};
-window.config.isTransientElement = (DOMNode) => DOMNode.matches('transient');
-window.config.isTransientAttribute = (DOMNode, attributeName) => attributeName.startsWith('transient-');
+// As upstream: <transient> elements and elements with a `transient` attribute (except <html>) are
+// not persisted. Only elements can match a selector, so other nodes are never transient here.
+window.config.isTransientElement = (DOMNode) => DOMNode.nodeType === Node.ELEMENT_NODE
+	&& DOMNode !== document.documentElement
+	&& DOMNode.matches('transient, [transient]');
+// The `transient` attribute itself is transient too: synced onto a persisted element, it would make
+// the element transient on the next load, while the document still has it. `__proto__` cannot be
+// stored as an attribute in the document (assigning it sets the prototype), so it is not persisted.
+window.config.isTransientAttribute = (DOMNode, attributeName) => attributeName === 'transient'
+	|| attributeName === '__proto__'
+	|| attributeName.startsWith('transient-');
 window.config.peerConnectionConfig = {
 	'iceServers': [
 		{ urls: 'stun:stun.services.mozilla.com' },
@@ -260,11 +269,12 @@ async function setupWebstrates() {
 		coreOpApplier.setRootElement(targetElement);
 
 		automerge.contentHandle.on( 'change', (change) => {
+			// Updated first, so a change that cannot be applied to the DOM does not leave it stale.
+			_automerge.contentDoc = change.doc;
 			if (!window.suppressChanges) {
 				let patches = change.patches;
-				coreDocument.handlePatches(patches);
+				coreDocument.handlePatches(patches, change.doc);
 			}
-			_automerge.contentDoc = change.doc;
 		});
 
 		automerge.rootHandle.on('change', (change) => {

@@ -65,7 +65,10 @@ coreEvents.addEventListener('receivedDocument', (doc, options) => {
 		|| isInsideApprovedContentEditable(DOMNode)
 		|| !!DOMNode.__approved; // Directly approved
 	const isInsideApprovedContentEditable = DOMNode => {
-		let editable = DOMNode.closest('[contenteditable]');
+		// Comment (and text) nodes have no .closest, so the search starts from their parent element.
+		let editable = DOMNode.nodeType === Node.ELEMENT_NODE
+			? DOMNode.closest('[contenteditable]')
+			: DOMNode.parentElement && DOMNode.parentElement.closest('[contenteditable]');
 		return editable && !!editable.__approved;
 	}
 
@@ -197,6 +200,17 @@ coreEvents.addEventListener('receivedDocument', (doc, options) => {
 																																		options = {}, ...unused) => {
 		options.approved = true;
 		return importNode(externalNode, deep, options, ...unused);
+	});
+
+	// Comments created by other modules (e.g. when populating the document or applying ops from other
+	// clients) are already in the document, so they are approved, like the elements those modules
+	// create. Otherwise they would get no place in the PathTree, which would then not match the
+	// document. Not an arrow function: the native createComment is called on `this` (the document).
+	coreDOM.overrideDocument('createComment', coreDOM.CONTEXT.INTERNAL, function (createComment, data,
+		...unused) {
+		const comment = createComment.call(this, data, ...unused);
+		approveNode(comment);
+		return comment;
 	});
 
 	coreDOM.overrideDocument('createElementNS', coreDOM.CONTEXT.BOTH, (createElementNS, namespaceURI,

@@ -149,9 +149,8 @@ test('dataset properties become non-transient data-* attributes', async () => {
 });
 
 // Comments are document nodes like elements (['!', ...]), so protected mode must keep
-// unapproved ones local too, at any level. Comments inside an approved element persist.
-// Known failures (test.fails, also on main): unapproved comments sync and persist everywhere
-// except directly on the document. Upstream fixed this after the fork.
+// unapproved ones local too, at any level. Comments inside an approved element persist. Unapproved
+// comments used to sync and persist (also on main); fixed as upstream did after the fork.
 const hasComment = (parentExpression) => (text) =>
 	Array.from((0, eval)(parentExpression).childNodes).some((node) => node.nodeType === Node.COMMENT_NODE && node.nodeValue.includes(text));
 
@@ -167,7 +166,7 @@ const commentCases = [
 ];
 
 for (const [where, parent, insert, text] of commentCases) {
-	(where === 'the document' ? test : test.fails)(`an unapproved comment in ${where} stays on the inserting client`, async () => {
+	test(`an unapproved comment in ${where} stays on the inserting client`, async () => {
 		await pageA.evaluate(insert);
 		const check = `(${hasComment.toString()})(${JSON.stringify(parent)})`;
 		expect(await waitForFunction(pageA, `${check}(${JSON.stringify(text)})`)).toBe(true);
@@ -189,7 +188,7 @@ test('a comment inside an approved element is visible on the other client', asyn
 	).toBe(true);
 });
 
-test.fails('after reload, only the approved comment is in the document', async () => {
+test('after reload, only the approved comment is in the document', async () => {
 	await Promise.all([env.reloadStrate(pageA), env.reloadStrate(pageB)]);
 	const commentSummary = (page) =>
 		page.evaluate(() => {

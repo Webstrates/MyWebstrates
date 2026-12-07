@@ -44,7 +44,18 @@ function handleSignal(wid, senderClientId, message) {
 	// If we get a message from somebody wanting to stream, we ask all the people listening for
 	// streams. If they accept, we create the webrtcClient.
 	if (message.wantToStream) {
-		Array.from(wantToListenCallbacks.get(wid).values()).forEach(callback => {
+		const listenerSendersForWid = listenerSenders.get(wid);
+		Array.from(wantToListenCallbacks.get(wid).entries()).forEach(([listenerId, callback]) => {
+			// One streamer registration can reach a listener several times: as the registration
+			// broadcast, as the reply to this listener's requestForStreams, and again whenever another
+			// listener on the same page registers. Accept each (streamer, listener registration) pair
+			// only while it does not have a live client already.
+			const dedupKey = message.senderId + '\u0000' + listenerId;
+			const knownOwnId = listenerSendersForWid.get(dedupKey);
+			if (knownOwnId && webrtcClients.get(wid).has(knownOwnId)) {
+				return;
+			}
+
 			const ownId = coreUtils.randomString();
 			// Other clients may be responding to the same recipientId/stream. Therefore, the streamer
 			// can't create a WebRTCClient with the original recipientId as these would override each
@@ -56,14 +67,18 @@ function handleSignal(wid, senderClientId, message) {
 			// id instead".
 			const newRecipientId = coreUtils.randomString();
 			const webrtcClient = new WebRTCClient(ownId, newRecipientId, senderClientId,
-				node, { listener: true });
+				node, wid, { listener: true });
 			webrtcClients.get(wid).set(ownId, webrtcClient);
+			listenerSendersForWid.set(dedupKey, ownId);
 
 			// If the client hasn't connected after 30 seconds, we conclude that it won't happen and clean
 			// up the client we created.
 			setTimeout(() => {
 				if (!webrtcClient.stub.isConnected()) {
-					webrtcClients.get(wid).delete(ownId);
+					webrtcClient.reap();
+					if (listenerSendersForWid.get(dedupKey) === ownId) {
+						listenerSendersForWid.delete(dedupKey);
+					}
 				}
 			}, 30 * 1000);
 
@@ -89,10 +104,17 @@ function handleSignal(wid, senderClientId, message) {
 		if (callback) {
 			callback(senderClientId, (localStream, meta, onConnectCallback) => {
 				const webrtcClient = new WebRTCClient(message.newRecipientId, message.senderId,
-					senderClientId, node, { streamer: true });
+					senderClientId, node, wid, { streamer: true });
 				webrtcClient.onConnect(onConnectCallback);
 				webrtcClients.get(wid).set(message.newRecipientId, webrtcClient);
 				webrtcClient.start(localStream);
+				// If the listener never answers (e.g. it reloaded while the offer was on its way), the
+				// connection stays 'new' and gotStateChange never fires: clean up like the listener does.
+				setTimeout(() => {
+					if (!webrtcClient.stub.isConnected()) {
+						webrtcClient.reap();
+					}
+				}, 30 * 1000);
 				return webrtcClient.stub;
 			});
 		}
@@ -113,9 +135,14 @@ function handleSignal(wid, senderClientId, message) {
 const wantToStreamCallbacks = new Map();
 const wantToListenCallbacks = new Map();
 const webrtcClients = new Map();
+// Per wid: (streamer senderId, listener registration ownId) -> the listener-side ownId of the client
+// made for that pair, so each streamer gets one live client per listener registration (see the
+// wantToStream branch above).
+const listenerSenders = new Map();
 
-function WebRTCClient(ownId, recipientId, clientRecipientId, node, { listener, streamer }) {
+function WebRTCClient(ownId, recipientId, clientRecipientId, node, wid, { listener, streamer }) {
 	let active = false, peerConnection, onRemoteStreamCallback, onConnectCallback, onCloseCallback;
+	let reaped = false;
 
 	const start = (localStream) => {
 		active = true;
@@ -178,7 +205,7 @@ function WebRTCClient(ownId, recipientId, clientRecipientId, node, { listener, s
 			case 'disconnected':
 			case 'failed':
 				onCloseCallback && onCloseCallback(event);
-				webrtcClients.delete(ownId);
+				reap();
 				break;
 		}
 	};
@@ -191,8 +218,29 @@ function WebRTCClient(ownId, recipientId, clientRecipientId, node, { listener, s
 		console.error(...error);
 	};
 
+	const close = () => {
+		if (peerConnection && peerConnection.connectionState !== 'closed') {
+			peerConnection.close();
+		}
+	};
+
+	// Removes this client from its wid's map and closes the connection. Idempotent: called both from
+	// gotStateChange and from the timers for clients that never connected.
+	const reap = () => {
+		if (reaped) {
+			return;
+		}
+		reaped = true;
+		const clients = webrtcClients.get(wid);
+		if (clients) {
+			clients.delete(ownId);
+		}
+		close();
+	};
+
 	return {
 		id: ownId, active, listener, streamer, peerConnection,
+		close, reap,
 		onRemoteStream: callback => onRemoteStreamCallback = callback,
 		onConnect: callback => onConnectCallback = callback,
 		stub: {
@@ -220,6 +268,7 @@ function setupSignalStream(publicObject, eventObject) {
 	webrtcClients.set(wid, new Map());
 	wantToStreamCallbacks.set(wid, new Map());
 	wantToListenCallbacks.set(wid, new Map());
+	listenerSenders.set(wid, new Map());
 
 	// A mapping from user callbacks to our internal callbacks: fn -> fn.
 	//const callbacks = new Map();
@@ -244,7 +293,8 @@ function setupSignalStream(publicObject, eventObject) {
 		value: (callback) => {
 			// Find the ownId that was generated when adding this callback.
 			const streamers = Array.from(wantToStreamCallbacks.get(wid).entries());
-			const [ownId, ] = streamers.find(([ownId, callback]) => callback === callback);
+			const streamer = streamers.find(([, registeredCallback]) => registeredCallback === callback);
+			const ownId = streamer && streamer[0];
 
 			if (ownId) {
 				wantToStreamCallbacks.get(wid).delete(ownId);
@@ -274,7 +324,8 @@ function setupSignalStream(publicObject, eventObject) {
 		removeListener: (callback) => {
 			// Find the ownId that was generated when adding this callback.
 			const listeners = Array.from(wantToListenCallbacks.get(wid).entries());
-			const [ownId, ] = listeners.find(([ownId, callback]) => callback === callback);
+			const listener = listeners.find(([, registeredCallback]) => registeredCallback === callback);
+			const ownId = listener && listener[0];
 
 			if (ownId) {
 				wantToListenCallbacks.get(wid).delete(ownId);
