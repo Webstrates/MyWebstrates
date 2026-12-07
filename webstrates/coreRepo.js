@@ -181,19 +181,28 @@ coreRepoModule.peerIdOf = (repo) => backends.get(repo).backend.peerId;
  * restart (new boot ID), upon which the page reconnects.
  * @returns {Promise<boolean>} false if no service worker controls the page.
  */
-coreRepoModule.connectToServiceWorker = async (repo, { timeout = DEFAULT_CONNECT_TIMEOUT } = {}) => {
+coreRepoModule.connectToServiceWorker = async (repo, { timeout = DEFAULT_CONNECT_TIMEOUT, relay = false } = {}) => {
 	if (!navigator.serviceWorker.controller) return false;
 	const { backend } = backends.get(repo);
 	let bootId;
 
-	const connect = async () => {
+	// A node only forwards lookups over connections it opened itself (MIGRATION.md §4.5). The page
+	// opens one, so its lookups reach the service worker; with `relay`, the service worker opens a
+	// second one too, so its lookups reach the page (the P2P page passes them on to other devices).
+	const open = (workerOpens) => {
 		const channel = new MessageChannel();
 		const transport = new messagePortTransport.MessagePortTransport(channel.port1);
-		navigator.serviceWorker.controller.postMessage({ type: "INIT_PORT", repoId: repo.id }, [channel.port2]);
+		navigator.serviceWorker.controller.postMessage({ type: "INIT_PORT", repoId: repo.id, workerOpens }, [channel.port2]);
+		return workerOpens
+			? backend.acceptConnection(transport, { serviceName: SERVICE_WORKER })
+			: backend.addConnection(transport, { serviceName: SERVICE_WORKER });
+	};
+
+	const connect = async () => {
 		let timer;
 		try {
 			await Promise.race([
-				backend.addConnection(transport, { serviceName: SERVICE_WORKER }),
+				Promise.all([open(false), ...(relay ? [open(true)] : [])]),
 				new Promise((_, reject) => {
 					timer = setTimeout(() => reject(new Error("Service worker did not accept the connection")), timeout);
 				}),
@@ -244,22 +253,27 @@ coreRepoModule.createServiceWorkerChannel = (repoPromise) => {
 
 	return {
 		handleMessage(event) {
-			const { type, repoId } = event.data ?? {};
+			const { type, repoId, workerOpens } = event.data ?? {};
 			if (type === "INIT_PORT") {
 				const transport = new messagePortTransport.MessagePortTransport(event.ports[0]);
-				pages.get(repoId)?.transport.disconnect();
-				pages.set(repoId, { transport, lastSeen: Date.now() });
+				const key = workerOpens ? `${repoId}:relay` : repoId;
+				pages.get(key)?.transport.disconnect();
+				pages.set(key, { transport, lastSeen: Date.now() });
 				event.waitUntil?.((async () => {
 					const repo = await repoPromise;
 					const { backend, announceToPeer } = backends.get(repo);
-					const peerId = await backend.acceptConnection(transport, { serviceName: SERVICE_WORKER });
+					const peerId = workerOpens
+						? await backend.addConnection(transport, { serviceName: SERVICE_WORKER })
+						: await backend.acceptConnection(transport, { serviceName: SERVICE_WORKER });
 					announceToPeer(peerId);
 				})().catch((error) => console.error("Accepting a page connection failed", error)));
 				return true;
 			}
 			if (type === "HEARTBEAT") {
-				const page = pages.get(repoId);
-				if (page) page.lastSeen = Date.now();
+				for (const key of [repoId, `${repoId}:relay`]) {
+					const page = pages.get(key);
+					if (page) page.lastSeen = Date.now();
+				}
 				event.source?.postMessage({ type: "HEARTBEAT", bootId });
 				return true;
 			}

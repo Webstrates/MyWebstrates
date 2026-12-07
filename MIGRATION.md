@@ -110,9 +110,11 @@ made the upgrade keep serving v2 files.
    document (`webstrates/coreResync.js`), dropping the unsaved edit (reported as
    `editingError`). In v3 a storage failure also makes the document refuse further local
    edits; those are then dropped and reported the same way, until reload.
-6. **P2P lookups.** A node only forwards lookups over connections it opened itself, and the
-   P2P page connects *to* the SW, so the SW does not find documents through the P2P page.
-   Reversing that connection's direction should fix it; untested, and P2P was flaky before.
+6. **P2P** (done 2026-12-07): strates made on either device open on the other through the
+   P2P pages, and edits sync both ways (`p2p.test.js`, Chrome and Firefox). The service worker
+   also opens a connection to the P2P page, and the P2P pages use two data channels, one opened
+   from each side: a node only forwards lookups over connections it opened itself. The P2P page
+   uses no STUN servers, so it connects devices on the same network only (as before).
 7. **Ops outside a mutation delivery** (e.g. `op-throttle`) and `webstrate.data` loops are
    still one change each.
 

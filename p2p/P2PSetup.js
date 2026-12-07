@@ -9,30 +9,35 @@ let connection;
 const P2P_SERVICE = "mywebstrates-p2p";
 
 let repo = await coreRepo.createRepo({ role: "p2p" });
-await coreRepo.connectToServiceWorker(repo);
+// relay: lookups from this device's tabs reach the other device through this page.
+await coreRepo.connectToServiceWorker(repo, { relay: true });
 
-// The side that created the offer connects; the side that answered accepts.
+// Two data channels, one opened (in Subduction's sense) from each side: a node only forwards
+// lookups over connections it opened itself, and strates must be found in both directions.
+const OFFERER_OPENS = "offerer-opens";
+const ANSWERER_OPENS = "answerer-opens";
+const connections = [];
+
 function connectChannel(channel, accept) {
 	const transport = new webrtcTransport.WebRTCTransport(channel);
-	coreRepo.connectTransport(repo, transport, { accept, serviceName: P2P_SERVICE }).then(
-		(peerId) => console.log("Connected to peer", peerId),
+	const connecting = coreRepo.connectTransport(repo, transport, { accept, serviceName: P2P_SERVICE });
+	connections.push(connecting);
+	connecting.then(
+		(peerId) => console.log("Connected to peer", peerId, accept ? "(accepted)" : "(opened)"),
 		(error) => {
 			console.error("Peer connection failed", error);
 			document.getElementById("output").innerText = "Error: " + error;
 		}
 	);
+	if (connections.length === 2) {
+		Promise.all(connections).then(([peerId]) => window.__p2pConnected?.(peerId), () => {});
+	}
 }
-window.repo = repo;
 
-function createChallenge(){
-	connection = new RTCPeerConnection({
-		iceServers: [],
-		iceTransportPolicy: "all",
-	});
-	let channel = connection.createDataChannel("test");
+function watchChannel(channel, accept) {
 	channel.onopen = ()=>{
 		document.getElementById("output").innerText = "Connection established";
-		connectChannel(channel, false);
+		connectChannel(channel, accept);
 	};
 	channel.onclose = ()=>{
 		console.log("Connection closed")
@@ -42,6 +47,25 @@ function createChallenge(){
 		console.log("Error",e);
 		document.getElementById("output").innerText = "Error: "+e;
 	};
+}
+window.repo = repo;
+
+// The connection steps without QR codes, e.g. for tests: createChallenge() on one device gives an
+// offer, createResponse(offer) on the other an answer, processResponse(answer) completes it.
+window.p2p = {
+	createChallenge: async () => ({ type: "offer", sdp: (await createChallenge()).sdp }),
+	createResponse: async (offer) => ({ type: "answer", sdp: (await createResponse(offer)).sdp }),
+	processResponse: (answer) => processResponse(answer),
+	connected: new Promise((resolve) => (window.__p2pConnected = resolve)),
+};
+
+function createChallenge(){
+	connection = new RTCPeerConnection({
+		iceServers: [],
+		iceTransportPolicy: "all",
+	});
+	watchChannel(connection.createDataChannel(OFFERER_OPENS), false);
+	watchChannel(connection.createDataChannel(ANSWERER_OPENS), true);
 
 	// Arbitrary limitation: Generate an offer 1s after the first candidate resolves
 	// TODO: Timeout otherwise
@@ -73,15 +97,7 @@ function createChallenge(){
 function createResponse(sdp){
 	connection = new RTCPeerConnection();
 	connection.ondatachannel = (event) => {
-		let establishedChannel = event.channel;
-		establishedChannel.onopen = ()=>{
-			document.getElementById("output").innerText = "Connection established";
-			connectChannel(establishedChannel, true);
-		};
-		establishedChannel.onclose = ()=>{
-			console.log("RX closed");
-			document.getElementById("output").innerText = "Channel closed";
-		};
+		watchChannel(event.channel, event.channel.label === OFFERER_OPENS);
 	};
 
 	// Arbitrary limitation: Generate an answer 1s after the first candidate resolves
@@ -121,11 +137,24 @@ function processResponse(sdp){
 }
 
 
+// Codes copied to the clipboard are base64, so they survive being pasted into prompt(), whose
+// one-line field drops the line breaks of an SDP. Raw SDP text is still accepted.
+const encodeCode = (sdp) => btoa(sdp);
+function decodeCode(text) {
+	const trimmed = (text || "").trim();
+	if (/^v=0/.test(trimmed)) return trimmed + "\n";
+	try {
+		return atob(trimmed.replace(/\s/g, ""));
+	} catch (error) {
+		return trimmed + "\n";
+	}
+}
+
 // embedded: await WPMv2.require([{package: "qrcodejs", repository: "wpm_js_libs"}]);
 document.getElementById("challenge").addEventListener("click",async ()=>{
 	let target = document.getElementById("qr-challenge");
 	let code = await createChallenge();
-	await navigator.clipboard.writeText(code.sdp);
+	await navigator.clipboard.writeText(encodeCode(code.sdp)).catch(() => {});
 	new QRCode(target, {
 		text: code.sdp,
 		width: 2600,
@@ -142,14 +171,14 @@ document.getElementById("challenge").addEventListener("click",async ()=>{
 
 // ------------------- Sender
 document.getElementById("response-input").addEventListener("click", async ()=>{
-	let e = prompt();
-	processResponse({type:"answer", sdp:e+"\n"});
+	let e = prompt("Paste the response code");
+	processResponse({type:"answer", sdp:decodeCode(e)});
 });
 document.getElementById("response").addEventListener("click", async ()=>{
 	async function onScanSuccess(decodedText, decodedResult) {
 		html5QrcodeScanner.clear();
 
-		processResponse({type:"offer",sdp:decodedText});
+		processResponse({type:"answer",sdp:decodedText});
 	}
 
 	function onScanFailure(error) {
@@ -173,7 +202,7 @@ document.getElementById("receiver").addEventListener("click", async ()=>{
 
 		let target = document.getElementById("qr-response");
 		let code = await createResponse({type:"offer",sdp:decodedText});
-		await navigator.clipboard.writeText(code.sdp);
+		await navigator.clipboard.writeText(encodeCode(code.sdp)).catch(() => {});
 		document.getElementById("output").innerText = code.sdp;
 		new QRCode(target, {
 			text: code.sdp,
@@ -204,10 +233,10 @@ document.getElementById("receiver").addEventListener("click", async ()=>{
 })
 
 document.getElementById("receiver-input").addEventListener("click", async ()=>{
-	let e = prompt();
+	let e = prompt("Paste the challenge code");
 	let target = document.getElementById("qr-response");
-	let code = await createResponse({type:"offer", sdp:e+"\n"});
-	await navigator.clipboard.writeText(code.sdp);
+	let code = await createResponse({type:"offer", sdp:decodeCode(e)});
+	await navigator.clipboard.writeText(encodeCode(code.sdp)).catch(() => {});
 	new QRCode(target, {
 		text: code.sdp,
 		width: 2600,
