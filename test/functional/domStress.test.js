@@ -43,8 +43,9 @@ test('DOMs eventually become consistent after lots of concurrent typing', async 
 	}
 	// Start from an empty body (a new strate's body holds a newline).
 	await pageA.evaluate(() => (document.body.textContent = ''));
+	// Text, not innerHTML: Firefox puts a <br> into an empty editable body (and removes it on typing).
 	for (const page of pages) {
-		expect(await waitForFunction(page, () => document.body.innerHTML === '', 5000)).toBe(true);
+		expect(await waitForFunction(page, () => document.body.textContent === '', 5000)).toBe(true);
 	}
 
 	const typing = [];

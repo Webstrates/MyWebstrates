@@ -10,7 +10,9 @@
 //   CHROME_PATH        Chrome/Chromium executable (default: the macOS Google Chrome location)
 //   MWS_TEST_HEADLESS  set to "false" to watch the browser
 //   MWS_TEST_LOGS      set to "true" to print page console output
-//   MWS_TEST_BROWSER   "safari" to run in Safari instead (safari.js; suites that need Chrome skip)
+//   MWS_TEST_BROWSER   "firefox" or "safari" to run in that browser instead (Safari: safari.js;
+//                      suites that need Chrome skip)
+//   FIREFOX_PATH       Firefox executable (default: the macOS Firefox location)
 
 import puppeteer from 'puppeteer-core';
 import { spawn } from 'node:child_process';
@@ -22,7 +24,26 @@ import { launchSafari } from './safari.js';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 export const SAFARI = process.env.MWS_TEST_BROWSER === 'safari';
+export const FIREFOX = process.env.MWS_TEST_BROWSER === 'firefox';
 const CHROME_PATH = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const FIREFOX_PATH = process.env.FIREFOX_PATH ?? '/Applications/Firefox.app/Contents/MacOS/firefox';
+
+// Tests must never reach real Webstrates sync servers: imported strates may federate with them
+// (e.g. sync.webstrates.net), and syncing would upload test data.
+const launchOptions = () =>
+	FIREFOX
+		? {
+				browser: 'firefox',
+				executablePath: FIREFOX_PATH,
+				// Otherwise a running Firefox takes over the launch and this one exits.
+				args: ['--no-remote'],
+				// Firefox cannot map single hosts: every host name resolves to 127.0.0.1.
+				extraPrefsFirefox: { 'network.dns.forceResolve': '127.0.0.1' },
+			}
+		: {
+				executablePath: CHROME_PATH,
+				args: ['--host-resolver-rules=MAP *.webstrates.net 127.0.0.1, MAP webstrates.net 127.0.0.1'],
+			};
 
 export const freePort = () =>
 	new Promise((resolvePort, reject) => {
@@ -106,12 +127,9 @@ export async function startEnvironment({ dist = 'dist', port: fixedPort, profile
 
 	const profile = SAFARI ? null : existingProfile ?? mkdtempSync(join(tmpdir(), 'mywebstrates-test-'));
 	const browser = SAFARI ? await launchSafari() : await puppeteer.launch({
-		executablePath: CHROME_PATH,
+		...launchOptions(),
 		headless: process.env.MWS_TEST_HEADLESS !== 'false',
 		userDataDir: profile,
-		// Tests must never reach real Webstrates sync servers: imported strates may federate with
-		// them (e.g. sync.webstrates.net), and syncing would upload test data.
-		args: ['--host-resolver-rules=MAP *.webstrates.net 127.0.0.1, MAP webstrates.net 127.0.0.1'],
 	});
 	const origin = `http://localhost:${port}`;
 

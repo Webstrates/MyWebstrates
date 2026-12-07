@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { SAFARI, startEnvironment, waitForFunction } from './harness.js';
+import { FIREFOX, SAFARI, startEnvironment, waitForFunction } from './harness.js';
 
 const ZIP = resolve(import.meta.dirname, '../data/2Hza8abPssx369KMRPs6ZASnJQo3.zip');
 const RESULTS = process.env.MWS_BIG_STRATE_RESULTS ?? join(tmpdir(), 'mywebstrates-big-strate.json');
@@ -32,6 +32,7 @@ const documentState = (page) =>
 	}));
 
 async function memory(page) {
+	if (FIREFOX) return {}; // page.metrics() is Chrome-only.
 	const { JSHeapUsedSize, Nodes } = await page.metrics();
 	return { jsHeapMB: Math.round(JSHeapUsedSize / 1e5) / 10, nodes: Nodes };
 }

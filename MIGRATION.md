@@ -22,6 +22,7 @@ pass. Some suites need extra setup and are skipped without it:
 | `bigStrate.test.js` | `test/data/2Hza8abPssx369KMRPs6ZASnJQo3.zip` (not committed) |
 | `storageMigration.test.js` | a v2 build: `scripts/buildV2Dist.sh` (builds `main` into `.cache/v2-dist`) |
 | `federation.test.js` | `SUBDUCTION_BIN=/path/to/subduction` (CLI **0.22.0**, see §9) |
+| all, in Firefox | `MWS_TEST_BROWSER=firefox` (headless; `FIREFOX_PATH` if not in /Applications) |
 | all, in Safari | `MWS_TEST_BROWSER=safari`, Safari quit, "Allow remote automation" on; windows open on screen |
 
 `clientsAndSignaling.test.js` also passes unchanged against the v2 build, so presence and
@@ -85,12 +86,13 @@ made the upgrade keep serving v2 files.
    federates it to the new server, or a one-off export/import.
 2. **automerge-repo 3 is beta.** Pin, follow the changelog, and rerun the suites (and
    `spike/`) on each new beta.
-3. **Browsers.** Chrome and Safari 27 pass the functional suites (Safari:
-   `MWS_TEST_BROWSER=safari`, through safaridriver, `test/functional/safari.js`). In Safari,
-   `bigStrate`, `storageMigration` and `federation` skip: Safari cannot be kept off real
-   sync servers, reuse a profile, or run two sessions; `domStress` types 200 keystrokes
-   instead of 1000. So the upgrade from v2 and federation are Chrome-only. Firefox here is
-   127 (mid-2024, older than module service worker support): untested.
+3. **Browsers.** Chrome and Firefox 161 pass every suite, including the big strate, the
+   upgrade from v2 and federation (`MWS_TEST_BROWSER=firefox`, headless; every host name
+   resolves to 127.0.0.1). Safari 27 passes the rest (`MWS_TEST_BROWSER=safari`, through
+   safaridriver, `test/functional/safari.js`): `bigStrate`, `storageMigration` and
+   `federation` skip there, as Safari cannot be kept off real sync servers, reuse a
+   profile or run two sessions, and `domStress` types 200 keystrokes instead of 1000.
+   Not tested: Safari for the upgrade from v2 and federation; mobile browsers.
 4. **No test of real `contentEditable` editing** (Backspace across elements, Enter, typing
    over selections, formatting, paste, undo, emoji). The suites mostly change the DOM from
    scripts; `domStress` only inserts characters. Plan and details: report.md §3.7.
