@@ -12,12 +12,23 @@ try {
 const AutomergeRepo = coreRepo.AutomergeRepo;
 const Automerge = AutomergeRepo.Automerge;
 
-const CACHE_NAME = "v659";
+const CACHE_NAME = "v660";
 
 // Under the Vite dev server (npm run dev) the app is served from source: nothing is precached, app
 // files come from the dev server, and strate pages load index.js instead of the built main.js.
 // Vite sets this to false in the build.
 const DEV_SERVER = import.meta.env.DEV;
+
+// The app's folder: "/" or e.g. "/~someone/mywebstrates/" (the service worker's scope). Routes are
+// matched relative to it, and requests outside it (other sites on the same origin) are left alone.
+const BASE = new URL(self.registration.scope).pathname;
+
+/** The path and query of a URL relative to the app's folder (starting with "/"), or null. */
+const localPath = (url) => {
+	const parsed = new URL(url);
+	if (parsed.origin !== self.location.origin || !parsed.pathname.startsWith(BASE)) return null;
+	return '/' + parsed.pathname.slice(BASE.length) + parsed.search;
+};
 
 const stratesWithCache = new Map();
 
@@ -119,10 +130,11 @@ async function reloadPagesAfterMigration() {
 }
 
 self.addEventListener("fetch", (event) => {
+	const local = localPath(event.request.url);
 	// Handle / -> index.html
-	if (!DEV_SERVER && event.request.url.replace(self.location.origin, '') === '/') {
+	if (!DEV_SERVER && local === '/') {
 		event.respondWith((async () => {
-			return await caches.match('/index.html');;
+			return await caches.match('index.html');
 		})())
 		return;
 	}
@@ -131,12 +143,10 @@ self.addEventListener("fetch", (event) => {
 		let fetchPromise = handleRemoteFetch(event);
 		if (!fetchPromise) return;
 		event.respondWith(fetchPromise);
-	} else if (!(event.request.url.match("/new")
-		|| event.request.url.match("/s/(.+)/((.+)\.(.+))")
-		|| event.request.url.match("/s/(.+)/?$")
-		|| event.request.url.match("/s/([a-zA-Z0-9]+)/?(.+)?")
-		|| event.request.url.match("/p2p")
-		|| (!DEV_SERVER && event.request.url.match(`(${FILES_TO_CACHE.join('|')})$`)))) {
+	} else if (local === null || !(local.startsWith("/new")
+		|| local.startsWith("/s/")
+		|| local.startsWith("/p2p")
+		|| (!DEV_SERVER && FILES_TO_CACHE.includes(local.slice(1))))) {
 		return;
 	} else {
 		event.respondWith(handleLocalFetch(event));
@@ -215,15 +225,20 @@ async function handleLocalFetch(event) {
 	const url = new URL(event.request.url);
 	const responseFromCache = await caches.match(event.request);
 	if (responseFromCache) return responseFromCache;
-	let p2pMatch = event.request.url.match(/\/p2p/);
+	// Routes are relative to the app's folder (BASE).
+	const local = localPath(event.request.url);
+	// The P2P page's files are linked relative to p2p/, so it is served there (at /p2p they would
+	// resolve one folder too high when the app is not at the domain's root).
+	if (local === "/p2p") return Response.redirect(`${BASE}p2p/`);
+	let p2pMatch = local.startsWith("/p2p");
 	if (p2pMatch) return await handleP2PMatch();
 	let assetsMatch = url.searchParams.has("assets");
 	if (assetsMatch) return await handleAssetsMatch(event, url);
-	let newMatch = event.request.url.match(/(\/new)(:?\?(?<option>[a-zA-Z0-9_-]+)(?:)(?:=(?<value>.+)?)?)?/);
+	let newMatch = local.match(/^(\/new)(:?\?(?<option>[a-zA-Z0-9_-]+)(?:)(?:=(?<value>.+)?)?)?/);
 	if (newMatch) return await handleNewMatch(event, newMatch);
-	let assetMatch = event.request.url.match("/s/([^\\/]+)/(.+)");
+	let assetMatch = local.match("^/s/([^\\/]+)/(.+)");
 	if (assetMatch && !(assetMatch[2] && assetMatch[2].startsWith('?'))) return await handleAssetMatch(event, assetMatch);
-	let urlPart = "/s/" + event.request.url.split("/s/")[1];
+	let urlPart = local;
 	let match = urlPart.match(/^\/s\/(?<id>[a-zA-Z0-9._-]+)(?:@(?<remote>[a-zA-Z0-9.-:]+))?\/?(?:\?(?<query>[a-zA-Z0-9_-]+))?/);
 	if (match) return await handleStrateMatch(event, match);
 }
@@ -242,7 +257,7 @@ async function handleAssetsMatch(event, url) {
 }
 
 async function handleP2PMatch() {
-	if (DEV_SERVER) return fetch('/p2p/P2PSetup.html');
+	if (DEV_SERVER) return fetch('p2p/P2PSetup.html');
 	const cacheStorage = await caches.open(CACHE_NAME);
 	const cachedResponse = await cacheStorage.match("p2p/P2PSetup.html");
 	return cachedResponse;
@@ -300,7 +315,7 @@ async function handleNewMatch(event, newMatch) {
 		let id = rootHandle.documentId;
 		console.log(await rootHandle.doc(), await contentHandle.doc());
 		await new Promise(r => setTimeout(r, 500));
-		return Response.redirect(`/s/${id}/`);
+		return Response.redirect(`${BASE}s/${id}/`);
 	}
 }
 
@@ -461,7 +476,7 @@ async function handleStrateMatch(event, match) {
 	<html>
 	<head>
 		<script type="importmap">${importMap}</script>
-		<script type="module" crossorigin src="${DEV_SERVER ? '/index.js' : '../../main.js'}"></script>
+		<script type="module" crossorigin src="${BASE}${DEV_SERVER ? 'index.js' : 'main.js'}"></script>
 		
 
 	</head>

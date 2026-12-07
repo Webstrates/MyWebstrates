@@ -11,6 +11,25 @@ coreUtilsModule.setDocument = (_document) => {
 	document = _document;
 }
 
+let appBase = '/';
+/**
+ * Sets the app's folder ("/" or e.g. "/~someone/mywebstrates/"), where index.html and the service
+ * worker are. Set by index.js from where it was loaded.
+ * @param {string} base Folder path, ending with "/".
+ * @public
+ */
+coreUtilsModule.setAppBase = (base) => {
+	appBase = base;
+};
+
+/**
+ * A path in the app (e.g. "new" or "s/<id>/") as an absolute path under the app's folder.
+ * @param  {string} path Path relative to the app's folder.
+ * @return {string}      Absolute path.
+ * @public
+ */
+coreUtilsModule.appPath = (path) => appBase + path;
+
 let locationObject;
 /**
  * Parses a query string and returns a more friendly object.

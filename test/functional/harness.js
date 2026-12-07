@@ -18,7 +18,7 @@
 
 import puppeteer from 'puppeteer-core';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import net from 'node:net';
@@ -64,10 +64,10 @@ const portOpen = (port) =>
 		socket.once('error', () => resolveOpen(false));
 	});
 
-async function startServer(dist, port) {
+async function startServer(dist, port, config = resolve(import.meta.dirname, 'serve.json')) {
 	// cleanUrls off: serve otherwise 301-redirects *.html, and the service worker would cache
 	// (and fail to use) the redirects.
-	const server = spawn('npx', ['serve', dist, '-l', String(port), '--no-clipboard', '-c', resolve(import.meta.dirname, 'serve.json')], {
+	const server = spawn('npx', ['serve', dist, '-l', String(port), '--no-clipboard', '-c', config], {
 		cwd: ROOT,
 		stdio: 'ignore',
 		// Own process group, so stopping it also ends serve itself, not just the npx wrapper.
@@ -122,12 +122,26 @@ export async function waitForFunction(page, fn, timeout = 2000, ...args) {
  * @param {number} [options.port] Fixed port, e.g. to serve another build on the same origin.
  * @param {string} [options.profile] Existing Chrome profile directory; kept on stop().
  * @param {string} [options.browser] 'chrome', 'firefox' or 'safari' (default: MWS_TEST_BROWSER, else chrome).
+ * @param {string} [options.basePath] Serve the build from this folder (e.g. '/~someone/app')
+ *   instead of the root; origin then includes it.
  */
-export async function startEnvironment({ dist = process.env.MWS_TEST_DIST ?? 'dist', port: fixedPort, profile: existingProfile, browser: browserName = process.env.MWS_TEST_BROWSER ?? 'chrome' } = {}) {
+export async function startEnvironment({ dist = process.env.MWS_TEST_DIST ?? 'dist', port: fixedPort, profile: existingProfile, browser: browserName = process.env.MWS_TEST_BROWSER ?? 'chrome', basePath = '' } = {}) {
+	// A copy of the build in a subfolder of a temporary root (serve does not follow symlinks).
+	let siteRoot, serveConfig;
+	if (basePath) {
+		siteRoot = mkdtempSync(join(tmpdir(), 'mywebstrates-site-'));
+		cpSync(resolve(ROOT, dist), join(siteRoot, basePath), { recursive: true });
+		dist = siteRoot;
+		// The folder's index.html for the folder itself, as web servers do.
+		serveConfig = join(mkdtempSync(join(tmpdir(), 'mywebstrates-serve-')), 'serve.json');
+		// (serve only matches the source without the trailing slash.)
+		writeFileSync(serveConfig, JSON.stringify({ cleanUrls: false,
+			rewrites: [{ source: basePath, destination: `${basePath}/index.html` }] }));
+	}
 	const safari = browserName === 'safari';
 	if (safari && existingProfile) throw new Error('Safari cannot reuse a browser profile');
 	const port = fixedPort ?? (await freePort());
-	let server = await startServer(dist, port);
+	let server = await startServer(dist, port, serveConfig);
 
 	const profile = safari ? null : existingProfile ?? mkdtempSync(join(tmpdir(), 'mywebstrates-test-'));
 	const browser = safari ? await launchSafari() : await puppeteer.launch({
@@ -135,7 +149,7 @@ export async function startEnvironment({ dist = process.env.MWS_TEST_DIST ?? 'di
 		headless: process.env.MWS_TEST_HEADLESS !== 'false',
 		userDataDir: profile,
 	});
-	const origin = `http://localhost:${port}`;
+	const origin = `http://localhost:${port}${basePath}`;
 
 	const env = {
 		browserName,
@@ -143,6 +157,8 @@ export async function startEnvironment({ dist = process.env.MWS_TEST_DIST ?? 'di
 		browser,
 		port,
 		profile,
+		// The folder served as the site's root (only with basePath).
+		siteRoot,
 		pageErrors: [],
 
 		/** A new page with error collection (and console output if MWS_TEST_LOGS=true). */
@@ -201,13 +217,14 @@ export async function startEnvironment({ dist = process.env.MWS_TEST_DIST ?? 'di
 		/** Serves another build on the same origin while the browser keeps running (a deploy). */
 		async restartServer({ dist: newDist }) {
 			await stopServer(server, port);
-			server = await startServer(newDist, port);
+			server = await startServer(newDist, port, serveConfig);
 		},
 
 		async stop() {
 			await browser.close();
 			await stopServer(server, port);
 			if (profile && !existingProfile) rmSync(profile, { recursive: true, force: true });
+			if (siteRoot) rmSync(siteRoot, { recursive: true, force: true });
 		},
 	};
 	return env;

@@ -5,6 +5,7 @@ import {jsonmlAdapter} from "./jsonml-adapter";
 import mime from "mime";
 import jsonmlTools from "jsonml-tools";
 import {coreRepo} from './coreRepo.js';
+import {coreUtils} from './coreUtils.js';
 
 Object.defineProperty(globalObject.publicObject, 'saveToZip', {
 	get: () => saveToZip,
@@ -216,7 +217,7 @@ async function loadFromZip() {
 				await otherHandle.doc();
 			}
 			setTimeout(() => {
-				window.open(`/s/${rootHandle.documentId}/`, '_blank');
+				window.open(coreUtils.appPath(`s/${rootHandle.documentId}/`), '_blank');
 			}, 1000)
 		}
 		reader.readAsArrayBuffer(file);
@@ -290,7 +291,7 @@ async function importFromZip() {
 			})
 			let id = rootHandle.documentId;
 			await new Promise(r => setTimeout(r, 1000));
-			window.open(`/s/${id}/`, '_blank');
+			window.open(coreUtils.appPath(`s/${id}/`), '_blank');
 		};
 		reader.readAsArrayBuffer(file);
 	});

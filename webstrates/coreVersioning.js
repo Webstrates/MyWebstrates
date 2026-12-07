@@ -1,5 +1,6 @@
 import { globalObject } from './globalObject.js';
 import {coreRepo} from './coreRepo.js';
+import {coreUtils} from './coreUtils.js';
 
 const versioningModule = {};
 
@@ -269,7 +270,7 @@ Object.defineProperty(globalObject.publicObject, 'copy', {
 			let newDocHandle = await versioningModule.copy(options);
 			if (options.openInNewTab) {
 				await new Promise(r => setTimeout(r, 500));
-				window.open(`/s/${newDocHandle.documentId}/`, '_blank');
+				window.open(coreUtils.appPath(`s/${newDocHandle.documentId}/`), '_blank');
 			}
 			return newDocHandle;
 		}
@@ -304,7 +305,7 @@ Object.defineProperty(globalObject.publicObject, 'clone', {
 		let clonedDocHandle = await versioningModule.clone();
 		if (options.openInNewTab) {
 			await new Promise(r => setTimeout(r, 500));
-			window.open(`/s/${clonedDocHandle.documentId}/`, '_blank');
+			window.open(coreUtils.appPath(`s/${clonedDocHandle.documentId}/`), '_blank');
 		}
 		return clonedDocHandle;
 	}

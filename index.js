@@ -15,6 +15,11 @@ const servedImportMap = (() => {
 	}
 })();
 
+// The app's folder ("/" or e.g. "/~someone/mywebstrates/"): main.js is built into it (in the dev
+// server, index.js is served from it).
+// (Not new URL('./', import.meta.url): Vite would take that for a file to bundle.)
+const APP_BASE = new URL(import.meta.url).pathname.replace(/[^/]*$/, '');
+
 const documentProxyObj = {};
 const documentProxy = new Proxy(document, documentProxyObj);
 window.documentProxy = documentProxy;
@@ -52,6 +57,7 @@ import {databaseErrors} from "./webstrates/databaseErrors";
 import {coreResync} from "./webstrates/coreResync";
 
 coreDOM.setDocuments(documentProxy, document, documentProxyObj);
+coreUtils.setAppBase(APP_BASE);
 
 corePopulator.setDocument(documentProxy);
 coreMutation.setDocument(documentProxy);
@@ -95,13 +101,16 @@ coreEvents.triggerEvent('allModulesLoaded');
 
 async function installServiceWorker() {
 	return new Promise((resolve, reject) => {
+		// Only a service worker for the app's folder counts: other sites on the same origin may
+		// have their own.
 		navigator.serviceWorker.getRegistrations().then((registrations) => {
-			if (registrations.length > 0) {
+			if (registrations.some((registration) => new URL(registration.scope).pathname === APP_BASE)) {
 				resolve();
 			} else {
 				console.log("Installing service worker")
-				navigator.serviceWorker.register("service-worker.js",{
+				navigator.serviceWorker.register(`${APP_BASE}service-worker.js`,{
 					type: "module",
+					scope: APP_BASE,
 				}).then(
 					(registration) => {
 						resolve();
@@ -211,9 +220,9 @@ if (match) {
 	}, 500);
 } else {
 	document.querySelector("#content").innerHTML = `<strong>Client is installed</strong><br><br>\
-		<a href="/new">Create a new blank webstrate.</a><br>\
-		<a href="/new?editable">Create a new blank <em>editable</em> webstrate.</a><br>\
-		<a href="/new?prototypeUrl=https://cdn.jsdelivr.net/gh/Webstrates/Codestrates-v2@master/prototypes/web.zip">Create a new codestrate.</a><br>`;
+		<a href="${APP_BASE}new">Create a new blank webstrate.</a><br>\
+		<a href="${APP_BASE}new?editable">Create a new blank <em>editable</em> webstrate.</a><br>\
+		<a href="${APP_BASE}new?prototypeUrl=https://cdn.jsdelivr.net/gh/Webstrates/Codestrates-v2@master/prototypes/web.zip">Create a new codestrate.</a><br>`;
 }
 
 /**
