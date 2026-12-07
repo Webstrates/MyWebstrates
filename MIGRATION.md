@@ -11,7 +11,7 @@ type declarations and READMEs that must be confirmed in the Phase 0 spike before
 
 ## Where things stand (2026-12-04)
 
-The app runs on automerge-repo 3.0.0-beta.0 + Subduction (`21932de` and later). Everything
+The app runs on automerge-repo 3.0.0-beta.0 + Subduction (`707b6d7` and later). Everything
 below the "Where things stand" section is the original plan, with Phase 0 findings in §9.
 
 **Tests.** `npm test` (50 unit tests) and `npm run test:functional` (16 suites, 147 tests, Chrome)
