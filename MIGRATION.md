@@ -93,6 +93,8 @@ made the upgrade keep serving v2 files.
    safaridriver, `test/functional/safari.js`): `bigStrate`, `storageMigration` and
    `federation` skip there, as Safari cannot be kept off real sync servers, reuse a
    profile or run two sessions, and `domStress` types 200 keystrokes instead of 1000.
+   Rerun 2026-12-07 with the later suites (`contentEditable` included): 227 pass in ~7 min;
+   one fuzzing case hangs Safari and is skipped there (report.md Part 5).
    Federation *between* Chrome, Firefox and Safari passes (`crossBrowserFederation`:
    loading, live edits, signals, concurrent typing, offline edits).
    Not tested: Safari for the upgrade from v2; mobile browsers.

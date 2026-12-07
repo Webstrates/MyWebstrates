@@ -9,6 +9,10 @@
 //   (which federate with e.g. sync.webstrates.net) must not run in Safari.
 // - Every session starts with fresh website data; a profile cannot be kept or reused.
 // - Errors thrown while a page loads are not seen (pageErrors only collects later ones).
+// - Closed pages' windows are blanked and reused, not closed: Safari could hang opening a window
+//   right after closing one.
+// - A command that takes longer than COMMAND_TIMEOUT fails (Node's own fetch limit is 5 minutes),
+//   and an automation Safari left over from a hung run is quit before a new session starts.
 
 import { spawn } from 'node:child_process';
 import net from 'node:net';
@@ -25,6 +29,13 @@ const freePort = () =>
 		server.on('error', reject);
 	});
 
+const COMMAND_TIMEOUT = 30000;
+const PAGE_LOAD_TIMEOUT = 30000;
+
+/** Quits an automation Safari left paired by an earlier run (never the user's own Safari). */
+const quitAutomationSafari = () =>
+	new Promise((resolve) => spawn('pkill', ['-f', 'Safari.app/Contents/MacOS/Safari.*--automation']).on('exit', resolve));
+
 class TimeoutError extends Error {
 	name = 'TimeoutError';
 }
@@ -40,6 +51,14 @@ try {
 } catch (error) {
 	done({ error: String(error && error.message || error), name: error && error.name });
 }`;
+
+// WebDriver key codes for the puppeteer key names the suites press.
+const KEYS = {
+	Enter: '\uE007', Backspace: '\uE003', Delete: '\uE017', Tab: '\uE004', Escape: '\uE00C',
+	ArrowLeft: '\uE012', ArrowUp: '\uE013', ArrowRight: '\uE014', ArrowDown: '\uE015',
+	Shift: '\uE008', Control: '\uE009', Alt: '\uE00A', Meta: '\uE03D', Home: '\uE011', End: '\uE010',
+};
+const keyValue = (key) => KEYS[key] ?? key;
 
 const COLLECT_ERRORS = `
 if (!window.__mwsErrors) {
@@ -61,7 +80,10 @@ export async function launchSafari() {
 				body: JSON.stringify({ capabilities: { alwaysMatch: { browserName: 'safari' } } }),
 			});
 			const { value } = await response.json();
-			if (value.error) throw new Error(`${value.error}: ${value.message}`);
+			if (value.error) {
+				if (/already paired/.test(value.message)) await quitAutomationSafari();
+				throw new Error(`${value.error}: ${value.message}`);
+			}
 			session = value.sessionId;
 		} catch (error) {
 			if (Date.now() - start > 15000) {
@@ -77,10 +99,17 @@ export async function launchSafari() {
 	let queue = Promise.resolve();
 	let currentWindow = null;
 	const raw = async (method, path, body) => {
-		const response = await fetch(`${base}/session/${session}${path}`, {
-			method,
-			body: body === undefined ? undefined : JSON.stringify(body),
-		});
+		let response;
+		try {
+			response = await fetch(`${base}/session/${session}${path}`, {
+				method,
+				body: body === undefined ? undefined : JSON.stringify(body),
+				signal: AbortSignal.timeout(COMMAND_TIMEOUT),
+			});
+		} catch (error) {
+			if (error.name !== 'TimeoutError') throw error;
+			throw new TimeoutError(`Safari did not answer ${method} ${path} within ${COMMAND_TIMEOUT / 1000} s`);
+		}
 		const { value } = await response.json();
 		if (value && value.error) {
 			const error = new Error(`${value.error}: ${value.message}`);
@@ -101,18 +130,17 @@ export async function launchSafari() {
 		return run;
 	};
 
-	await raw('POST', '/timeouts', { script: 120000, pageLoad: 120000 });
-	// A window without a page; the session ends when its last window closes, so one is kept.
-	let spareWindow = await raw('GET', '/window');
-	currentWindow = spareWindow;
+	await raw('POST', '/timeouts', { script: COMMAND_TIMEOUT - 5000, pageLoad: PAGE_LOAD_TIMEOUT });
+	// Windows without a page, reused by newPage(): the first one, and those of closed pages.
+	const spareWindows = [await raw('GET', '/window')];
+	currentWindow = spareWindows[0];
 	const pages = new Set();
 
 	const browser = {
 		async newPage() {
 			let handle;
-			if (spareWindow) {
-				handle = spareWindow;
-				spareWindow = null;
+			if (spareWindows.length) {
+				handle = spareWindows.pop();
 			} else {
 				// Windows, not tabs: background tabs are throttled.
 				({ handle } = await command(null, 'POST', '/window/new', { type: 'window' }));
@@ -129,6 +157,7 @@ export async function launchSafari() {
 				await raw('DELETE', '');
 			} finally {
 				driver.kill();
+				await quitAutomationSafari();
 			}
 		},
 	};
@@ -153,6 +182,11 @@ export async function launchSafari() {
 				handler({ accept: () => run('POST', '/alert/accept', {}), dismiss: () => run('POST', '/alert/dismiss', {}) });
 			}
 		}
+
+		const keyActions = (actions) => run('POST', '/actions', { actions: [{ type: 'key', id: 'keyboard', actions }] });
+		const pointerActions = (actions) => run('POST', '/actions',
+			{ actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions }] });
+		let mousePosition = { x: 0, y: 0 };
 
 		const sourceOf = (fn) => (typeof fn === 'function' ? fn.toString() : `() => (${fn})`);
 
@@ -264,17 +298,53 @@ export async function launchSafari() {
 				}
 				await afterLoad();
 			},
+			/** Makes this page's window the current one (WebDriver commands act on it). */
+			async bringToFront() {
+				await run('GET', '/window');
+			},
+			async focus(selector) {
+				await evaluate(`(s) => document.querySelector(s).focus()`, selector);
+			},
+			keyboard: {
+				/** Types text character by character (whole characters, so emoji stay intact). */
+				async type(text) {
+					for (const character of Array.from(text)) {
+						await keyActions([{ type: 'keyDown', value: character }, { type: 'keyUp', value: character }]);
+					}
+				},
+				async press(key) {
+					await keyActions([{ type: 'keyDown', value: keyValue(key) }, { type: 'keyUp', value: keyValue(key) }]);
+				},
+				async down(key) {
+					await keyActions([{ type: 'keyDown', value: keyValue(key) }]);
+				},
+				async up(key) {
+					await keyActions([{ type: 'keyUp', value: keyValue(key) }]);
+				},
+			},
+			mouse: {
+				async move(x, y) {
+					mousePosition = { x: Math.round(x), y: Math.round(y) };
+					await pointerActions([{ type: 'pointerMove', origin: 'viewport', ...mousePosition }]);
+				},
+				async down() {
+					await pointerActions([{ type: 'pointerDown', button: 0 }]);
+				},
+				async up() {
+					await pointerActions([{ type: 'pointerUp', button: 0 }]);
+				},
+				async click(x, y) {
+					mousePosition = { x: Math.round(x), y: Math.round(y) };
+					await pointerActions([{ type: 'pointerMove', origin: 'viewport', ...mousePosition },
+						{ type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }]);
+				},
+			},
 			async close() {
 				if (closed) return;
 				closed = true;
 				pages.delete(page);
-				if (pages.size === 0) {
-					await run('POST', '/url', { url: 'about:blank' });
-					spareWindow = handle;
-					return;
-				}
-				await run('DELETE', '/window');
-				currentWindow = null;
+				await run('POST', '/url', { url: 'about:blank' });
+				spareWindows.push(handle);
 			},
 		};
 		return page;
