@@ -15,7 +15,8 @@ adapter.createDocumentFragment = () => [];
 
 adapter.createElement = (tagName, namespaceURI, attrArray) => {
 	const attrs = {};
-	attrArray.forEach(({ name, value }) => attrs[name] = value.replace(/"/g, '&quot;'));
+	// Stored escaped, as the clients store attribute values (coreUtils.escape).
+	attrArray.forEach(({ name, value }) => attrs[name] = coreUtils.escape(value));
 	if (!attrs.__wid) attrs['__wid'] = coreUtils.randomString();
 	const node = [ tagName, attrs ];
 	namespaceMap.set(node, namespaceURI);
@@ -61,7 +62,7 @@ adapter.insertTextBefore = (parentNode, text, referenceNode) => {
 };
 
 adapter.adoptAttributes = (recipient, attrArray) =>
-	attrArray.forEach(({ name, value }) => recipient[1][name] = value);
+	attrArray.forEach(({ name, value }) => recipient[1][name] = coreUtils.escape(value));
 
 adapter.getFirstChild = node => { throw new Error('getFirstChild not implemented'); };
 adapter.getChildNodes = node => { throw new Error('getChildNodes not implemented'); };

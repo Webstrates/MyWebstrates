@@ -341,12 +341,14 @@ coreUtilsModule.sanitizeString = (string) => {
 coreUtilsModule.escape = value => value && coreUtilsModule.toText(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 
 /**
- * Replaces &amp; and &quot; with their respective characters (& and ").
+ * Replaces &amp; and &quot; with their respective characters (& and "). In one pass, so it undoes
+ * escape() exactly: one after the other, the escaped literal text &quot; (&amp;quot;) became ".
  * @param  {string} value Escaped string.
  * @return {string}       Unescaped string.
  * @public
  */
-coreUtilsModule.unescape = value => value && coreUtilsModule.toText(value).replace(/&amp;/g, '&').replace(/&quot;/g, '"');
+coreUtilsModule.unescape = value => value && coreUtilsModule.toText(value)
+	.replace(/&(amp|quot);/g, (entity, name) => name === 'amp' ? '&' : '"');
 
 /**
  * The text the DOM shows for a value from the document. Browsers only write strings, but any peer

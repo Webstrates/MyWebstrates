@@ -70,6 +70,44 @@ function getNamespace(element) {
 }
 
 /**
+ * The stored (escaped, see coreUtils.escape) value of an attribute. Text ops on attribute values
+ * (config.attributeValueDiffing) work on that, not on the DOM value: their offsets count the
+ * escaped characters, and an op may end in the middle of an entity, which the DOM cannot show.
+ * So the applier keeps the stored value of attributes it changed, as long as the DOM still shows it
+ * (it is recomputed from the DOM after a local change).
+ * @param  {Element} element       Element.
+ * @param  {string} attributeName  Attribute name (as in the DOM).
+ * @return {string}                Stored value ('' for a missing attribute).
+ * @private
+ */
+function getRawAttribute(element, attributeName) {
+	const isSvgPath = element.tagName.toLowerCase() === 'path' && attributeName === 'd';
+	const value = (isSvgPath && element.__d !== undefined ? element.__d : element.getAttribute(attributeName)) ?? '';
+	const raw = element.__rawAttributes && element.__rawAttributes.get(attributeName);
+	if (raw !== undefined && (coreUtils.unescape(raw) || '') === value) return raw;
+	return coreUtils.escape(value) || '';
+}
+
+/**
+ * Sets an attribute from its stored (escaped) value, and remembers that value (see getRawAttribute).
+ * @param  {Element} element       Element.
+ * @param  {string} attributeName  Attribute name (as in the DOM).
+ * @param  {string} raw            Stored value.
+ * @return {string}                The value now in the DOM.
+ * @private
+ */
+function setRawAttribute(element, attributeName, raw) {
+	if (!element.__rawAttributes) {
+		Object.defineProperty(element, '__rawAttributes', { value: new Map(), enumerable: false });
+	}
+	element.__rawAttributes.set(attributeName, raw);
+	const value = coreUtils.unescape(raw) || '';
+	if (element.tagName.toLowerCase() === 'path' && attributeName === 'd') element.__d = value;
+	element.setAttribute(attributeName, value, coreDOM.elementOptions);
+	return value;
+}
+
+/**
  * Recursively navigates an element using path to set the value as an attribute.
  * @param {DOMNode} rootElement   DOMNode used as root element for path navigation.
  * @param {DOMPath} path          Path to follow on DOMNode. Last element of path is the attribute
@@ -96,13 +134,9 @@ function setAttribute(rootElement, path, cleanAttributeName, newValue) {
 
 	// MongoDB doesn't support periods (.) inkeys, so we store them as &dot; instead.
 	const attributeName = coreUtils.unescapeDots(cleanAttributeName);
-	newValue = coreUtils.unescape(newValue);
-
-	const isSvgPath = childElement.tagName.toLowerCase() === 'path' && attributeName === 'd';
-	if (isSvgPath) childElement.__d = newValue;
 
 	const oldValue = childElement.getAttribute(attributeName);
-	childElement.setAttribute(attributeName, newValue, coreDOM.elementOptions);
+	newValue = setRawAttribute(childElement, attributeName, coreUtils.toText(newValue));
 
 	// Last argument is false for not local, i.e happened on another client.
 	coreEvents.triggerEvent('DOMAttributeSet', childElement, attributeName, oldValue, newValue,
@@ -437,16 +471,13 @@ function insertInText(rootElement, path, charIndex, value) {
 			// without an attribute object. We verify by seeing if an attribute name exists.
 			if (attributeName) {
 				// Attribute value diff.
-				attributeName = path.pop();
-				// The SVG stuff below is a hack, because Microsoft Edge rounds the d value on SVG paths,
-				// which messes up our attribute diffing. We also do this in deleteInText below.
-				const isSvgPath = childElement.tagName.toLowerCase() === 'path' && attributeName === 'd';
-				let oldValue = childElement.getAttribute(attributeName);
-				if (isSvgPath) oldValue = childElement.__d;
-				const newValue = !oldValue || oldValue.length == 0 ? value : oldValue.substring(0, charIndex)
-					+ value + oldValue.substring(charIndex);
-				if (isSvgPath) childElement.__d = newValue;
-				childElement.setAttribute(attributeName, newValue);
+				attributeName = coreUtils.unescapeDots(path.pop());
+				// The op works on the stored (escaped) value, see getRawAttribute. (SVG path d values
+				// come from __d there, because Microsoft Edge rounds them in the DOM.)
+				const oldValue = childElement.getAttribute(attributeName);
+				const oldRaw = getRawAttribute(childElement, attributeName);
+				const newValue = setRawAttribute(childElement, attributeName,
+					oldRaw.substring(0, charIndex) + value + oldRaw.substring(charIndex));
 				coreEvents.triggerEvent('DOMAttributeSet', childElement, attributeName, oldValue, newValue,
 					false);
 				coreEvents.triggerEvent('DOMAttributeTextInsertion', childElement, attributeName, charIndex,
@@ -511,16 +542,12 @@ function deleteInText(rootElement, path, charIndex, value) {
 		case jsonml.ATTRIBUTE_INDEX:
 			if (attributeName) {
 				// Attribute value diff.
-				attributeName = path.pop();
-				// The SVG stuff below is a hack, because Microsoft Edge rounds the d value on SVG paths,
-				// which messes up our attribute diffing. We also do this in insertInText above.
-				const isSvgPath = childElement.tagName.toLowerCase() === 'path' && attributeName === 'd';
-				let oldValue = childElement.getAttribute(attributeName);
-				if (isSvgPath) oldValue = childElement.__d;
-				const newValue = oldValue.substring(0, charIndex)
-					+ oldValue.substring(charIndex + value.length);
-				if (isSvgPath) childElement.__d = newValue;
-				childElement.setAttribute(attributeName, newValue);
+				attributeName = coreUtils.unescapeDots(path.pop());
+				// The op works on the stored (escaped) value, see getRawAttribute.
+				const oldValue = childElement.getAttribute(attributeName);
+				const oldRaw = getRawAttribute(childElement, attributeName);
+				const newValue = setRawAttribute(childElement, attributeName,
+					oldRaw.substring(0, charIndex) + oldRaw.substring(charIndex + value.length));
 				coreEvents.triggerEvent('DOMAttributeSet', childElement, attributeName, oldValue, newValue,
 					false);
 				coreEvents.triggerEvent('DOMAttributeTextDeletion', childElement, attributeName, charIndex,
@@ -585,7 +612,13 @@ function applyOp(originalOp, rootElement) {
 		let [childElement] = op.p.length > 1
 			? corePathTree.PathTree.elementAtPath(rootElement, op.p.slice(0, op.p.length-1))
 			: [rootElement];
-		if (childElement && childElement.nodeName && childElement.nodeName === '#text') {
+		const attributeName = op.p[op.p.length-2];
+		if (typeof attributeName === 'string') {
+			// Text deleted from an attribute value (stored escaped, see getRawAttribute).
+			const index = op.p[op.p.length-1];
+			const raw = getRawAttribute(childElement, coreUtils.unescapeDots(attributeName));
+			op = {p: op.p, sd: raw.substring(index, index + op.d)};
+		} else if (childElement && childElement.nodeName && childElement.nodeName === '#text') {
 			op = {p: op.p, sd: childElement.nodeValue.substring(op.p[op.p.length-1], op.p[op.p.length-1]+op.d)};
 		} else {
 			for (let i=0; i<op.d; i++) {
