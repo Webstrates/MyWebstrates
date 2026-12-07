@@ -83,3 +83,29 @@ test('closing a page fires clientPart on the other page', async () => {
 	expect(await waitForFunction(pageA, (id) => window.__parts.includes(id), 25000, idB)).toBe(true);
 	expect(await pageA.evaluate((id) => webstrate.clients.includes(id), idB)).toBe(false);
 }, 40000);
+
+// Adapted from Webstrates 2-client-events.mjs (d2a1636), where joins, parts and user-object
+// signals leaked to clients of other webstrates. Here every strate in a browser shares one
+// service worker, so the same leak would cross strates there.
+test('joins, parts and signals of another strate do not reach this one', async () => {
+	const otherUrl = await env.newStrate();
+	const other = await env.openStrate(otherUrl, 'other');
+	const otherId = await other.evaluate(() => webstrate.clientId);
+	await other.evaluate(() => {
+		webstrate.signal('signal from another strate');
+		document.body.webstrate.signal('element signal from another strate');
+	});
+	await other.close();
+	// Control: a signal from this strate arrives, after the other strate's ones were sent.
+	const control = await env.openStrate(url, 'control');
+	await control.evaluate(() => webstrate.signal('control'));
+	expect(await waitForFunction(pageA, () => window.__signals.some((s) => s.message === 'control'), 5000)).toBe(true);
+	await control.close();
+	const seen = await pageA.evaluate((id) => ({
+		joined: window.__joins.includes(id),
+		parted: window.__parts.includes(id),
+		listed: webstrate.clients.includes(id),
+		signals: window.__signals.filter((s) => s.senderId === id).length,
+	}), otherId);
+	expect(seen).toEqual({ joined: false, parted: false, listed: false, signals: 0 });
+});
