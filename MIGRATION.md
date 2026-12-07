@@ -22,6 +22,7 @@ pass. Some suites need extra setup and are skipped without it:
 | `bigStrate.test.js` | `test/data/2Hza8abPssx369KMRPs6ZASnJQo3.zip` (not committed) |
 | `storageMigration.test.js` | a v2 build: `scripts/buildV2Dist.sh` (builds `main` into `.cache/v2-dist`) |
 | `federation.test.js` | `SUBDUCTION_BIN=/path/to/subduction` (CLI **0.22.0**, see §9) |
+| `crossBrowserFederation.test.js` | `SUBDUCTION_BIN` and Firefox; Safari too with `MWS_TEST_SAFARI=true` |
 | all, in Firefox | `MWS_TEST_BROWSER=firefox` (headless; `FIREFOX_PATH` if not in /Applications) |
 | all, in Safari | `MWS_TEST_BROWSER=safari`, Safari quit, "Allow remote automation" on; windows open on screen |
 
@@ -92,7 +93,9 @@ made the upgrade keep serving v2 files.
    safaridriver, `test/functional/safari.js`): `bigStrate`, `storageMigration` and
    `federation` skip there, as Safari cannot be kept off real sync servers, reuse a
    profile or run two sessions, and `domStress` types 200 keystrokes instead of 1000.
-   Not tested: Safari for the upgrade from v2 and federation; mobile browsers.
+   Federation *between* Chrome, Firefox and Safari passes (`crossBrowserFederation`:
+   loading, live edits, signals, concurrent typing, offline edits).
+   Not tested: Safari for the upgrade from v2; mobile browsers.
 4. **No test of real `contentEditable` editing** (Backspace across elements, Enter, typing
    over selections, formatting, paste, undo, emoji). The suites mostly change the DOM from
    scripts; `domStress` only inserts characters. Plan and details: report.md §3.7.

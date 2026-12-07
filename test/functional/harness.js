@@ -30,8 +30,8 @@ const FIREFOX_PATH = process.env.FIREFOX_PATH ?? '/Applications/Firefox.app/Cont
 
 // Tests must never reach real Webstrates sync servers: imported strates may federate with them
 // (e.g. sync.webstrates.net), and syncing would upload test data.
-const launchOptions = () =>
-	FIREFOX
+const launchOptions = (browserName) =>
+	browserName === 'firefox'
 		? {
 				browser: 'firefox',
 				executablePath: FIREFOX_PATH,
@@ -119,21 +119,24 @@ export async function waitForFunction(page, fn, timeout = 2000, ...args) {
  * @param {string} [options.dist] Build to serve (default: dist/).
  * @param {number} [options.port] Fixed port, e.g. to serve another build on the same origin.
  * @param {string} [options.profile] Existing Chrome profile directory; kept on stop().
+ * @param {string} [options.browser] 'chrome', 'firefox' or 'safari' (default: MWS_TEST_BROWSER, else chrome).
  */
-export async function startEnvironment({ dist = 'dist', port: fixedPort, profile: existingProfile } = {}) {
-	if (SAFARI && existingProfile) throw new Error('Safari cannot reuse a browser profile');
+export async function startEnvironment({ dist = 'dist', port: fixedPort, profile: existingProfile, browser: browserName = process.env.MWS_TEST_BROWSER ?? 'chrome' } = {}) {
+	const safari = browserName === 'safari';
+	if (safari && existingProfile) throw new Error('Safari cannot reuse a browser profile');
 	const port = fixedPort ?? (await freePort());
 	let server = await startServer(dist, port);
 
-	const profile = SAFARI ? null : existingProfile ?? mkdtempSync(join(tmpdir(), 'mywebstrates-test-'));
-	const browser = SAFARI ? await launchSafari() : await puppeteer.launch({
-		...launchOptions(),
+	const profile = safari ? null : existingProfile ?? mkdtempSync(join(tmpdir(), 'mywebstrates-test-'));
+	const browser = safari ? await launchSafari() : await puppeteer.launch({
+		...launchOptions(browserName),
 		headless: process.env.MWS_TEST_HEADLESS !== 'false',
 		userDataDir: profile,
 	});
 	const origin = `http://localhost:${port}`;
 
 	const env = {
+		browserName,
 		origin,
 		browser,
 		port,

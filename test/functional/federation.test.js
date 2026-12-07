@@ -6,36 +6,11 @@
 // Skipped without it.
 
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import net from 'node:net';
-import { freePort, SAFARI, sleep, startEnvironment, waitForFunction } from './harness.js';
+import { SAFARI, sleep, startEnvironment, waitForFunction } from './harness.js';
+import { hasSyncServer, startSyncServer } from './syncServer.js';
 
-const BIN = process.env.SUBDUCTION_BIN;
-
-let serverProcess, serverDir, host;
+let server, host;
 const devices = [];
-
-async function startSyncServer() {
-	const port = await freePort();
-	host = `localhost:${port}`;
-	serverDir = mkdtempSync(join(tmpdir(), 'subduction-'));
-	const keySeed = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
-	serverProcess = spawn(BIN, ['server', '--socket', `127.0.0.1:${port}`, '--service-name', host, '--data-dir', serverDir, '--key-seed', keySeed], { stdio: 'ignore' });
-	const start = Date.now();
-	for (;;) {
-		const open = await new Promise((resolve) => {
-			const socket = net.connect({ host: '127.0.0.1', port });
-			socket.once('connect', () => (socket.end(), resolve(true)));
-			socket.once('error', () => resolve(false));
-		});
-		if (open) return;
-		if (Date.now() - start > 10000) throw new Error('Sync server did not start');
-		await sleep(100);
-	}
-}
 
 async function device(label) {
 	const env = await startEnvironment();
@@ -48,19 +23,19 @@ async function device(label) {
 const strateUrl = (env, id) => `${env.origin}/s/${id}@${host}/`;
 
 // Not in Safari: it needs two browsers at once, and safaridriver allows one session.
-describe.skipIf(!BIN || !existsSync(BIN) || SAFARI)('federation through a sync server', () => {
+describe.skipIf(!hasSyncServer || SAFARI)('federation through a sync server', () => {
 	let laptop, phone, laptopPage, phonePage, id;
 
 	beforeAll(async () => {
-		await startSyncServer();
+		server = await startSyncServer();
+		host = server.host;
 		laptop = await device('laptop');
 		phone = await device('phone');
 	}, 120000);
 
 	afterAll(async () => {
 		for (const env of devices) await env.stop();
-		serverProcess?.kill();
-		if (serverDir) rmSync(serverDir, { recursive: true, force: true });
+		await server?.remove();
 	});
 
 	test('a strate federated on one device loads on another through the server', async () => {
@@ -110,11 +85,9 @@ describe.skipIf(!BIN || !existsSync(BIN) || SAFARI)('federation through a sync s
 
 	test('an edit made while offline syncs after reconnecting', async () => {
 		// Take the phone offline by stopping the server, edit, restart the server on the same port.
-		const port = Number(host.split(':')[1]);
-		serverProcess.kill();
-		await new Promise((resolve) => serverProcess.once('exit', resolve));
+		await server.stop();
 		await phonePage.evaluate(() => (document.getElementById('phone').textContent = 'edited offline'));
-		serverProcess = spawn(BIN, ['server', '--socket', `127.0.0.1:${port}`, '--service-name', host, '--data-dir', serverDir, '--ephemeral-key'], { stdio: 'ignore' });
+		await server.restart();
 		const tablet = devices.find((d) => d.label === 'tablet');
 		const [tabletPage] = (await tablet.browser.pages()).filter((p) => p.url().includes(id));
 		expect(await waitForFunction(tabletPage, () => document.getElementById('phone')?.textContent === 'edited offline', 30000)).toBe(true);
