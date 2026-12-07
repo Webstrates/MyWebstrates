@@ -137,34 +137,30 @@ describe('DOM manipulation and events (real browser)', () => {
 		expect(await stillSyncs(pageA, pageB)).toBe(true);
 	});
 
-	test('deep and wide DOM trees', async () => {
-		const { depth } = await pageA.evaluate(() => {
-			const deep = document.createElement('div');
-			deep.id = 'deep-tree';
-			document.body.appendChild(deep);
-			let parent = deep;
-			let depth = 0;
-			while (depth < 600) {
-				parent = parent.appendChild(document.createElement('div'));
-				depth++;
-			}
-			const wide = document.createElement('div');
-			wide.id = 'wide-tree';
-			document.body.appendChild(wide);
-			for (let i = 0; i < 2000; i++) wide.appendChild(document.createElement('span'));
-			return { depth };
+	// Slow, also with automerge-repo 2. To reach the other page: 600 deep ~7.5 s in Chrome,
+	// ~17 s in Firefox (200 deep: ~1 s); 2000 wide ~6 s in Chrome, ~10.5 s in Firefox. Built in one
+	// go, the two take far longer than apart (32 s in Chrome).
+	test('a deep DOM tree', async () => {
+		await pageA.evaluate(() => {
+			let parent = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'deep-tree' }));
+			for (let depth = 0; depth < 600; depth++) parent = parent.appendChild(document.createElement('div'));
 		});
-		expect(depth).toBe(600);
-		// Slow, also with automerge-repo 2: ~7.5 s for the 600-deep tree, ~6 s for the wide one
-		// (100 deep takes 0.5 s).
-		expect(await waitForFunction(pageB, () => document.getElementById('wide-tree')?.children.length === 2000, 45000)).toBe(true);
-		const depthOnB = await pageB.evaluate(() => {
+		const depthOnB = () => {
 			let element = document.getElementById('deep-tree');
 			let depth = 0;
 			while (element?.firstElementChild) (element = element.firstElementChild), depth++;
-			return depth;
+			return depth === 600;
+		};
+		expect(await waitForFunction(pageB, depthOnB, 60000)).toBe(true);
+		expect(await stillSyncs(pageA, pageB)).toBe(true);
+	}, 90000);
+
+	test('a wide DOM tree', async () => {
+		await pageA.evaluate(() => {
+			const wide = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'wide-tree' }));
+			for (let i = 0; i < 2000; i++) wide.appendChild(document.createElement('span'));
 		});
-		expect(depthOnB).toBe(600);
+		expect(await waitForFunction(pageB, () => document.getElementById('wide-tree')?.children.length === 2000, 60000)).toBe(true);
 		expect(await stillSyncs(pageA, pageB)).toBe(true);
 	}, 90000);
 

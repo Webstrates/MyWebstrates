@@ -9,10 +9,11 @@
 // Known failures (test.fails, all also on main): the bugs upstream fixed after the fork. Stream
 // handshakes are duplicated (a listener fires several times per streamer, connections are made
 // more than once per direction), and stopStreamSignal does not stop the streamer it is given.
-// ("A page leaving" passes here but failed on main in the one run made.)
+// "A page leaving" passes in Chrome (it failed on main), but is flaky in Firefox (1 of 3 runs
+// passed), likely through the duplicated handshakes, so it is skipped there.
 
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { startEnvironment, waitForFunction } from './harness.js';
+import { FIREFOX, startEnvironment, waitForFunction } from './harness.js';
 
 let env;
 
@@ -213,7 +214,7 @@ describe('more than two pages (upstream issue #61)', () => {
 		expect(results).toEqual([true, true, true, true]);
 	}, 60000);
 
-	test('a page leaving does not disturb the streams between the others', async () => {
+	test.skipIf(FIREFOX)('a page leaving does not disturb the streams between the others', async () => {
 		const departed = await pages[3].evaluate(() => webstrate.clientId);
 		await pages[3].close();
 		const survivors = pages.slice(0, 3);

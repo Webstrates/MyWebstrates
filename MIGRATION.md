@@ -99,6 +99,10 @@ made the upgrade keep serving v2 files.
 4. **No test of real `contentEditable` editing** (Backspace across elements, Enter, typing
    over selections, formatting, paste, undo, emoji). The suites mostly change the DOM from
    scripts; `domStress` only inserts characters. Plan and details: report.md §3.7.
+   The newer upstream suites (ported 2026-12-07) found 27 known failures (`test.fails`), all
+   inherited from `main` where checked; the worst: one non-string value written by any peer
+   bricks a strate, and DOM restructuring as editors do it loses text (report.md §2.4, Part 5).
+   Not blocking the migration, but worth fixing before relying on editors or untrusted peers.
 5. **No recovery after a failed DOM write.** The page's DOM and the document diverge until
    reload (`databaseErrors.test.js`, `test.fails`). In v3 a storage failure also makes the
    document refuse further local edits.
