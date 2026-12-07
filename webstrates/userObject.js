@@ -24,8 +24,8 @@ import { coreUtils } from './coreUtils.js';
 
 const userObjectModule = {};
 
-// In static mode, the user object is not being sent to the client.
-if (coreUtils.getLocationObject() && !coreUtils.getLocationObject().staticMode) {
+// Also in static mode: upstream's server does not send it there, but here it is made locally.
+if (coreUtils.getLocationObject()) {
 	//coreEvents.createEvent('userObjectAdded');
 
 	// Delay the loaded event, until the 'userObjectAdded' event has been triggered.
@@ -99,7 +99,7 @@ if (coreUtils.getLocationObject() && !coreUtils.getLocationObject().staticMode) 
 	// Map from event names to actual listeners: string -> function.
 	const removeEventListenerListeners = {};
 
-	userObjectModule.eventExists = (eventName) => eventListeners.hasOwnProperty(eventName);
+	userObjectModule.eventExists = (eventName) => Object.prototype.hasOwnProperty.call(eventListeners, eventName);
 
 	userObjectModule.createEvent = (eventName, options = {}) => {
 		if (userObjectModule.eventExists(eventName) && !options.idempotent) {

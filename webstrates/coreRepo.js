@@ -96,7 +96,22 @@ coreRepoModule.change = (handle, changeFn, context) => {
 	}
 	const promise = Promise.resolve(result);
 	promise.catch((error) => reportWriteError(error, handle, context));
+	pendingWrites.add(promise);
+	promise.finally(() => pendingWrites.delete(promise)).catch(() => {});
 	return promise;
+};
+
+// Changes not yet stored locally.
+const pendingWrites = new Set();
+
+/**
+ * Resolves once every change made so far is stored locally; rejects if one of them failed.
+ * @public
+ */
+coreRepoModule.whenWritten = async () => {
+	while (pendingWrites.size > 0) {
+		await Promise.all([...pendingWrites]);
+	}
 };
 
 /** The draft of the change of `handle` in progress, if any (reads during a change see it). */
@@ -286,8 +301,11 @@ coreRepoModule.createServiceWorkerChannel = (repoPromise) => {
  * Manages a repo's sync server connections. The Subduction backend only takes network adapters
  * at construction, so adapters are started and stopped here.
  * @param {AutomergeRepo.Repo|Promise<AutomergeRepo.Repo>} repo
+ * @param {object} [options]
+ * @param {Function} [options.onStatus] Called with (uri, status) when a server's connection
+ *   status changes: 'idle', 'connecting', 'connected', 'disconnected' or 'closed' (removed).
  */
-coreRepoModule.createSyncServers = (repo, { connectTimeout = DEFAULT_CONNECT_TIMEOUT } = {}) => {
+coreRepoModule.createSyncServers = (repo, { connectTimeout = DEFAULT_CONNECT_TIMEOUT, onStatus } = {}) => {
 	const servers = new Map(); // uri -> { adapter, connected: Promise<boolean> }
 
 	return {
@@ -299,6 +317,7 @@ coreRepoModule.createSyncServers = (repo, { connectTimeout = DEFAULT_CONNECT_TIM
 		add(uri) {
 			if (!servers.has(uri)) {
 				const adapter = new WebSocketNetworkAdapter(uri, { connectTimeoutMilliseconds: connectTimeout });
+				if (onStatus) adapter.subscribe((status) => onStatus(uri, status));
 				const connected = (async () => {
 					const { backend } = backends.get(await repo);
 					// start() settles after the first attempt; retries continue regardless.
@@ -330,6 +349,11 @@ coreRepoModule.createSyncServers = (repo, { connectTimeout = DEFAULT_CONNECT_TIM
 
 		has(uri) {
 			return servers.has(uri);
+		},
+
+		/** The connection status of a server (see onStatus), or undefined if not added. */
+		status(uri) {
+			return servers.get(uri)?.adapter.status;
 		},
 
 		list() {

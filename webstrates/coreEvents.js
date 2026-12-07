@@ -58,12 +58,12 @@ coreEventsModule.createEvent = (eventName, options = {}) => {
 		removeEventListenerListeners[eventName] = options.removeListener;
 	}
 
-	if (!eventListeners[eventName]) {
+	if (!coreEventsModule.eventExists(eventName)) {
 		eventListeners[eventName] = new Set();
 	}
 };
 
-coreEventsModule.eventExists = (eventName) => eventListeners.hasOwnProperty(eventName);
+coreEventsModule.eventExists = (eventName) => Object.prototype.hasOwnProperty.call(eventListeners, eventName);
 
 coreEventsModule.addEventListener = (eventName, eventListener,
 																		 priority = coreEventsModule.PRIORITY.LOW, options) => {

@@ -81,7 +81,7 @@ function attachWebstrateObjectToNode(node, triggerEvent) {
 	const removeEventListenerListeners = {};
 
 	function eventExists(eventName) {
-		return eventListeners.hasOwnProperty(eventName);
+		return Object.prototype.hasOwnProperty.call(eventListeners, eventName);
 	}
 
 	node.webstrate.on = (eventName, eventListener) => {
@@ -152,7 +152,10 @@ coreEvents.addEventListener('populated', targetElement => {
 	coreUtils.recursiveForEach(targetElement, childNode => {
 		// We ensure that all elements in the ShareDB document have wids. If an element has been added
 		// with e.g. Webstrates file system, it will be in the document, but not have a wid yet.
-		coreOpCreator.addWidToElement(childNode);
+		// Not in static mode: an old version is not saved, so the wids would not be either.
+		if (!window.webstrate.isStatic) {
+			coreOpCreator.addWidToElement(childNode);
+		}
 		// The second argument is whether to trigger the webstrateObjectAdded event. We do not want to
 		// trigger these when we add the webstrate object initially as it may cause confusion when an
 		// webstrateObjectsAdded event is triggered with the node in the nodes array, while a

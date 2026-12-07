@@ -6,6 +6,7 @@ import mime from "mime";
 import jsonmlTools from "jsonml-tools";
 import {coreRepo} from './coreRepo.js';
 import {coreUtils} from './coreUtils.js';
+import {strateZip} from './strateZip.js';
 
 Object.defineProperty(globalObject.publicObject, 'saveToZip', {
 	get: () => saveToZip,
@@ -114,25 +115,7 @@ async function saveToZip() {
  * @returns {Promise<void>}
  */
 async function exportToZip() {
-	let jsonML = automerge.contentDoc.dom;
-	let html = jsonmlTools.toXML(jsonML, []);
-	html = html.replace(/ __wid="[^"]*"/g, "");
-	const blobWriter = new BlobWriter("application/zip");
-	const zipWriter = new ZipWriter(blobWriter);
-	await zipWriter.add("index.html", new TextReader(html));
-	if (automerge.contentDoc.data) {
-		await zipWriter.add("data.json", new TextReader(JSON.stringify(automerge.contentDoc.data)));
-	}
-	if (automerge.rootDoc.meta) {
-		await zipWriter.add("meta.json", new TextReader(JSON.stringify(automerge.rootDoc.meta)));
-	}
-	for (let asset of webstrate.assets) {
-		const handle = await automerge.repo.find(`automerge:${asset.id}`);
-		const assetDoc = await handle.doc();
-		let blob = new Blob([assetDoc.data], {type: assetDoc.mimetype});
-		await zipWriter.add(asset.fileName, new BlobReader(blob));
-	}
-	const blob = await zipWriter.close();
+	const blob = await strateZip.toBlob(automerge.repo, automerge.rootDoc, automerge.contentDoc);
 	const url = URL.createObjectURL(blob);
 	const a = document.createElement("a");
 	a.href = url;

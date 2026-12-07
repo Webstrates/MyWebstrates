@@ -7,6 +7,28 @@ const coreFederationModule = {};
 
 globalObject.createEvent('syncServerAdded');
 globalObject.createEvent('syncServerRemoved');
+// Per sync server, with its URI: 'connect' the first time it connects, 'disconnect' when the
+// connection is lost (or the server removed), 'reconnect' when it is back. Unlike upstream's single
+// server connection, being offline is normal here, and each server comes and goes on its own.
+globalObject.createEvent('connect');
+globalObject.createEvent('disconnect');
+globalObject.createEvent('reconnect');
+coreEvents.createEvent('syncServerStatus');
+
+const everConnected = new Set();
+const connectedNow = new Set();
+function statusChanged(uri, status) {
+	coreEvents.triggerEvent('syncServerStatus', uri, status);
+	if (status === 'connected' && !connectedNow.has(uri)) {
+		connectedNow.add(uri);
+		const again = everConnected.has(uri);
+		everConnected.add(uri);
+		globalObject.triggerEvent(again ? 'reconnect' : 'connect', uri);
+	} else if (status !== 'connected' && connectedNow.delete(uri)) {
+		globalObject.triggerEvent('disconnect', uri);
+	}
+	if (status === 'closed') everConnected.delete(uri);
+}
 
 globalObject.publicObject.addSyncServer = (host) => {
 	let uri;
@@ -34,6 +56,19 @@ globalObject.publicObject.getSyncServers = () => {
 	return coreFederationModule.getSyncServers();
 }
 
+/**
+ * The connection status of each sync server this page uses: {host: status}, where status is
+ * 'connecting', 'connected' or 'disconnected'.
+ */
+globalObject.publicObject.getSyncServerStatus = () => {
+	const statuses = {};
+	for (const uri of coreFederationModule.getSyncServerUris()) {
+		const status = syncServers.status(uri);
+		statuses[uri.replace(/^wss?:\/\//, '')] = status === 'idle' ? 'connecting' : status;
+	}
+	return statuses;
+}
+
 function tellServiceWorkerToFederate(uri) {
 	const messageChannel = new MessageChannel();
 	navigator.serviceWorker.controller.postMessage({ type: "FEDERATE", host: uri }, [messageChannel.port2])
@@ -41,7 +76,7 @@ function tellServiceWorkerToFederate(uri) {
 
 // One repo per page: created on first use.
 let syncServers;
-const syncServersFor = (repo) => (syncServers ??= coreRepo.createSyncServers(repo));
+const syncServersFor = (repo) => (syncServers ??= coreRepo.createSyncServers(repo, { onStatus: statusChanged }));
 
 coreFederationModule.addSyncServerToRepo = async function(uri, repo) {
 	const servers = syncServersFor(repo);

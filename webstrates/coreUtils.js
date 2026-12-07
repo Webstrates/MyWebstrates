@@ -72,7 +72,8 @@ coreUtilsModule.getLocationObject = () => {
 	}
 
 	let tag, version;
-	if (/^\d/.test(tagOrVersion) && Number(tagOrVersion)) {
+	// Version 0 is a version too, so not by the number's truthiness. (Tags cannot begin with a digit.)
+	if (/^\d+$/.test(tagOrVersion || '')) {
 		version = Number(tagOrVersion);
 	} else {
 		tag = tagOrVersion;

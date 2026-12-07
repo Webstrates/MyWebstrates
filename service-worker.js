@@ -1,18 +1,19 @@
 import {coreRepo} from "./webstrates/coreRepo";
 import {FILES_TO_CACHE} from "./filesToCache.js";
 import {storageMigration} from "./webstrates/storageMigration.js";
-import { ZipReader, BlobReader, BlobWriter, TextWriter } from "@zip.js/zip.js";
+import { ZipReader, BlobReader, BlobWriter } from "@zip.js/zip.js";
 import mime from 'mime';
-import * as parse5 from "parse5";
 import {coreUtils} from "./webstrates/coreUtils";
-import {jsonmlAdapter} from "./webstrates/jsonml-adapter";
 import jsonmlTools from "jsonml-tools";
 import { md5 } from 'js-md5';
+import {coreVersions} from "./webstrates/coreVersions.js";
+import {strateZip} from "./webstrates/strateZip.js";
+import {prototypes} from "./webstrates/prototypes.js";
 try {
 const AutomergeRepo = coreRepo.AutomergeRepo;
 const Automerge = AutomergeRepo.Automerge;
 
-const CACHE_NAME = "v661";
+const CACHE_NAME = "v662";
 
 // Under the Vite dev server (npm run dev) the app is served from source: nothing is precached, app
 // files come from the dev server, and strate pages load index.js instead of the built main.js.
@@ -31,6 +32,9 @@ const localPath = (url) => {
 };
 
 const stratesWithCache = new Map();
+
+// The {id}@{remote} part of a strate URL.
+const STRATE_REGEX = /^(?<id>[a-zA-Z0-9._-]+)(?:@(?<remote>[a-zA-Z0-9.-:]+))?$/;
 
 const SELF_CLOSING_TAGS = ['area', 'base', 'br', 'col', 'embed', 
 	'hr', 'img', 'input', 'keygen', 'link', 'menuitem', 
@@ -236,6 +240,15 @@ async function handleLocalFetch(event) {
 	if (assetsMatch) return await handleAssetsMatch(event, url);
 	let newMatch = local.match(/^(\/new)(:?\?(?<option>[a-zA-Z0-9_-]+)(?:)(?:=(?<value>.+)?)?)?/);
 	if (newMatch) return await handleNewMatch(event, newMatch);
+	// /s/{id}/{tagOrVersion}/: a version of the strate, and its assets below it. Versions and tags
+	// contain no periods; asset names (and the zips assets are served from) do.
+	const versionMatch = local.match(/^\/s\/([^\/?]+)\/([A-Za-z0-9_-]+)\/(.*)$/);
+	if (versionMatch) {
+		const [, strate, tagOrVersion, rest] = versionMatch;
+		if (rest && !rest.startsWith('?')) return await handleAssetMatch(event, [null, strate, rest]);
+		const strateMatch = strate.match(STRATE_REGEX);
+		if (strateMatch) return await handleStrateMatch(event, strateMatch, tagOrVersion);
+	}
 	let assetMatch = local.match("^/s/([^\\/]+)/(.+)");
 	if (assetMatch && !(assetMatch[2] && assetMatch[2].startsWith('?'))) return await handleAssetMatch(event, assetMatch);
 	let urlPart = local;
@@ -269,51 +282,18 @@ async function handleNewMatch(event, newMatch) {
 	if (newMatch) {
 		let prototypeZipURL = newMatch?.groups?.value;
 		if (newMatch?.groups?.option?.toLowerCase() === 'prototypeurl' && prototypeZipURL) {
-			// read the zip file from the prototypeZipURL and extract the content of index.html in it if it exists
+			// The zip's index.html is the new strate's DOM, its other files are assets.
 			let prototypeZip = await fetch(prototypeZipURL, {credentials: 'same-origin'});
-			let prototypeZipBlob = await prototypeZip.blob();
-			let prototypeZipReader = new BlobReader(prototypeZipBlob);
-			let zip = new ZipReader(prototypeZipReader);
-			let entries = await zip.getEntries();
-			entries.forEach(e => e.filename = e.filename.split('/').pop());
-			let indexHtmlEntry = entries.find(e => e.filename === "index.html");
-			if (indexHtmlEntry) {
-				// get text data from index.html
-				const textWriter = new TextWriter();
-				let html = await indexHtmlEntry.getData(textWriter);
-				jsonML = parse5.parse(html, { treeAdapter: jsonmlAdapter })[0];
-			}
-			for (let entry of entries) {
-				if (entry.filename !== "index.html") { // It's an asset
-					let blob = await entry.getData(new BlobWriter());
-					let data = new Uint8Array(await blob.arrayBuffer());
-					let assetHandle = await (await repo).create();
-					let mimeType = mime.getType(entry.filename);
-					await coreRepo.change(assetHandle, d => {
-						d.data = data;
-						d.mimetype = mimeType;
-						d.fileName = entry.filename;
-					});
-					let assetId = assetHandle.documentId;
-					let asset = {id: assetId, fileName: entry.filename, mimeType: mimeType};
-					assets.push(asset);
-				}
-			}
+			const prototype = await prototypes.readZip(await repo, await prototypeZip.blob());
+			jsonML = prototype.dom;
+			assets = prototype.assets;
 		}
-		let rootHandle = await (await repo).create()
-		let contentHandle = await (await repo).create()
 		let contentEditable =  newMatch?.groups?.option === 'editable' && newMatch?.groups?.value !== 'false';
-		await coreRepo.change(contentHandle, d => {
-			d.assets = assets;
-			d.data = {};
-			d.dom = jsonML ? jsonML : generateDOM("New webstrate", contentEditable)
-		});
-		await coreRepo.change(rootHandle, d => {
-			d.meta = {federations: []};
-			d.content = contentHandle.documentId;
+		const rootHandle = await prototypes.createStrate(await repo, {
+			dom: jsonML ? jsonML : generateDOM("New webstrate", contentEditable),
+			assets
 		});
 		let id = rootHandle.documentId;
-		console.log(await rootHandle.doc(), await contentHandle.doc());
 		await new Promise(r => setTimeout(r, 500));
 		return Response.redirect(`${BASE}s/${id}/`);
 	}
@@ -337,7 +317,11 @@ async function handleAssetMatch(event, assetMatch) {
 			zipPath = path.slice(1).join('/');
 	}
 	const clientsList = await clients.matchAll({ includeUncontrolled: true, type: 'window' });
-	const targetClient = clientsList.find(client => client.url.includes(docId));
+	// The page asking, if it shows this strate: it may show an older version, with other assets.
+	const requestingClient = event.clientId ? await clients.get(event.clientId) : undefined;
+	const targetClient = requestingClient?.url.includes(docId)
+		? requestingClient
+		: clientsList.find(client => client.url.includes(docId));
 	const messageChannel = new MessageChannel();
 	let getAsset = function() {
 		return new Promise((resolve, reject) => {
@@ -431,9 +415,22 @@ async function handleAssetMatch(event, assetMatch) {
 	}
 }
 
-async function handleStrateMatch(event, match) {
-	let documentId = match[1].split("-").pop(); // Ignore anything before the last dash
-	let syncServer = match[2] ? match[2].split('/')[0] : undefined;
+/**
+ * Serves a strate's page, or (with tagOrVersion) one of its versions in static mode, and the
+ * ?raw, ?dl, ?copy and ?v= requests for them.
+ */
+async function handleStrateMatch(event, match, tagOrVersion) {
+	let documentId = match.groups.id.split("-").pop(); // Ignore anything before the last dash
+	let syncServer = match.groups.remote ? match.groups.remote.split('/')[0] : undefined;
+	const params = new URL(event.request.url).searchParams;
+	const strateBase = `${BASE}s/${match.groups.id}${match.groups.remote ? '@' + match.groups.remote : ''}/`;
+	// /s/{id}/?v={tagOrVersion} is the same as /s/{id}/{tagOrVersion}/ (as upstream).
+	if (params.has('v') && tagOrVersion === undefined) {
+		const version = params.get('v');
+		params.delete('v');
+		const query = params.toString();
+		return Response.redirect(`${strateBase}${encodeURIComponent(version)}/${query ? '?' + query : ''}`);
+	}
 	if (syncServer) await addSyncServer(coreUtils.syncServerUri(syncServer));
 	let rootDocHandle;
 	try {
@@ -463,13 +460,30 @@ async function handleStrateMatch(event, match) {
 		stratesWithCache.set(event.resultingClientId, rootDocHandle.documentId);
 	}
 
-	if (match.groups.query === 'raw') {
-		let contentDocId = rootDoc?.content;
-		let contentDocHandle = await (await repo).find(`automerge:${contentDocId}`);
-		let contentDoc = await contentDocHandle.doc();
-		let rawDOM = contentDoc?.dom;
-		let dom = jsonmlTools.toXML(rawDOM, SELF_CLOSING_TAGS);
-		return new Response(`<!DOCTYPE html>\n${dom}`, {status: 200, statusText: 'OK', headers: {'Content-Type': 'text/html'}});
+	if (params.has('raw') || params.has('dl') || params.has('copy')) {
+		if (!rootDoc) return new Response("No such strate", {status: 404, statusText: 'No such strate'});
+		let content;
+		try {
+			content = await strateContent(rootDocHandle, rootDoc, tagOrVersion);
+		} catch (error) {
+			return new Response(error.message, {status: 404, statusText: 'No such version'});
+		}
+		if (params.has('raw')) {
+			let dom = jsonmlTools.toXML(content.doc.dom ?? coreVersions.EMPTY_DOM, SELF_CLOSING_TAGS);
+			return new Response(`<!DOCTYPE html>\n${dom}`, {status: 200, statusText: 'OK', headers: {'Content-Type': 'text/html'}});
+		}
+		if (params.has('dl')) {
+			const zip = await strateZip.toBlob(await repo, rootDoc, content.doc);
+			const fileName = `${documentId}${tagOrVersion === undefined ? '' : '-' + tagOrVersion}.zip`;
+			return new Response(zip, {status: 200, statusText: 'OK', headers: {
+				'Content-Type': 'application/zip',
+				'Content-Disposition': `attachment; filename="${fileName}"`
+			}});
+		}
+		// ?copy: a new strate from this one (or the version), opened in its place (as upstream).
+		const copy = await coreVersions.copy(await repo, rootDocHandle, content.handle, { version: tagOrVersion });
+		await (await repo).flush();
+		return Response.redirect(`${BASE}s/${copy.documentId}/`);
 	}
 
 	return new Response(`<!DOCTYPE html>
@@ -489,6 +503,17 @@ async function handleStrateMatch(event, match) {
 			'Content-Type': 'text/html'
 		}
 	});
+}
+
+/**
+ * A strate's content document and its content (at tagOrVersion, if given).
+ * @return {Promise<{handle: DocHandle, doc: object}>}
+ */
+async function strateContent(rootDocHandle, rootDoc, tagOrVersion) {
+	const handle = rootDoc.content ? await (await repo).find(`automerge:${rootDoc.content}`) : rootDocHandle;
+	if (tagOrVersion === undefined) return { handle, doc: await handle.doc() };
+	const version = await coreVersions.resolve(await repo, rootDoc, handle, tagOrVersion);
+	return { handle, doc: coreVersions.docAt(version) };
 }
 
 /**

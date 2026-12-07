@@ -47,13 +47,16 @@ import "./webstrates/clientManager";
 import {userObject} from "./webstrates/userObject";
 import "./webstrates/data";
 import "./webstrates/peerHandler";
-import "./webstrates/coreVersioning";
+import {versioning} from "./webstrates/coreVersioning";
+import {coreVersions} from "./webstrates/coreVersions.js";
 import "./webstrates/cache";
 import "./webstrates/importMap";
 import "./webstrates/importExport";
 import {signalStream} from "./webstrates/signalStream";
 import {cookies} from "./webstrates/cookies";
 import {databaseErrors} from "./webstrates/databaseErrors";
+import "./webstrates/dataSaved.js";
+import "./webstrates/newWebstrates.js";
 import {coreResync} from "./webstrates/coreResync";
 
 coreDOM.setDocuments(documentProxy, document, documentProxyObj);
@@ -208,6 +211,20 @@ if (match) {
 		contentHandle = rootHandle;
 		contentDoc = rootDoc;
 	}
+	// /s/{id}/{tagOrVersion}/: an old version, shown as it was (static mode).
+	const { staticMode, tagOrVersion } = coreUtils.getLocationObject();
+	if (staticMode) {
+		try {
+			const version = await coreVersions.resolve(repo, rootDoc, contentHandle, tagOrVersion);
+			contentDoc = coreVersions.docAt(version);
+			versioning.staticVersion = version;
+		} catch (e) {
+			document.body.innerHTML = generateLoadingPage();
+			document.querySelector("#message").textContent = `Could not find version ${tagOrVersion}.`;
+			document.querySelector(".spinner").style.display = "none";
+			throw e;
+		}
+	}
 	_automerge.contentHandle = contentHandle;
 	_automerge.rootHandle = rootHandle;
 	_automerge.contentDoc = contentDoc;
@@ -313,6 +330,17 @@ function setupAutomergeObject() {
 
 async function setupWebstrates() {
 	let contentDoc = automerge.contentDoc;
+	if (coreUtils.getLocationObject().staticMode) {
+		// An old version is shown, but not edited or updated (as upstream). Version 0, from before
+		// the strate was created, has no DOM.
+		coreEvents.triggerEvent('receivedDocument', contentDoc, { static: true });
+		automerge.rootHandle.on('change', (change) => {
+			_automerge.rootDoc = change.doc;
+		});
+		const doc = Array.isArray(contentDoc.dom) ? contentDoc : { ...contentDoc, dom: coreVersions.EMPTY_DOM };
+		await corePopulator.populate(coreDOM.externalDocument, doc);
+		return;
+	}
 	coreOpApplier.listenForOps();
 	coreEvents.triggerEvent('receivedDocument', contentDoc, { static: false });
 	corePopulator.populate(coreDOM.externalDocument, contentDoc).then(async => {
