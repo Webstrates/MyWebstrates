@@ -171,7 +171,10 @@ self.Automerge = Automerge;
 // Before any lookup: documents the page does not have yet are found through the service worker.
 await setupMessageChannel(repo);
 
-let match = window.location.pathname.match('/s/(.+)/?(.+)?');
+// Paths are relative to the app's folder, which may itself contain "s/" (e.g. /~clemens/...).
+const localPathname = window.location.pathname.startsWith(APP_BASE)
+	? window.location.pathname.slice(APP_BASE.length) : '';
+let match = localPathname.match(/^s\/(.+)/);
 if (match) {
 	let documentId = coreUtils.getLocationObject().webstrateId;
 	let rootHandle;
@@ -214,9 +217,10 @@ if (match) {
 	await setupAssetHandles();
 	await setupCacheHandles();
 	await setupWebstrates();
-} else if ((window.location.pathname + window.location.search).match('/\?s/(.+)/?(.+)?')) {
+} else if (localPathname === '' && /^\?s\/.+/.test(window.location.search)) {
+	// A link of the form {folder}/?s/{id}/ (works before the service worker is installed).
 	setTimeout(() => {
-		window.location = window.location.pathname + window.location.search.slice(1);
+		window.location = APP_BASE + window.location.search.slice(1);
 	}, 500);
 } else {
 	document.querySelector("#content").innerHTML = `<strong>Client is installed</strong><br><br>\

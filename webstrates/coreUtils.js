@@ -11,10 +11,19 @@ coreUtilsModule.setDocument = (_document) => {
 	document = _document;
 }
 
-let appBase = '/';
 /**
- * Sets the app's folder ("/" or e.g. "/~someone/mywebstrates/"), where index.html and the service
- * worker are. Set by index.js from where it was loaded.
+ * The app's folder ("/" or e.g. "/~someone/mywebstrates/"), where index.html and the service worker
+ * are: the folder of the page's entry script (main.js; index.js in the dev server; the P2P page's
+ * P2PSetup.js). Known from the start, as modules parse the location while they load.
+ */
+let appBase = (() => {
+	const entry = globalThis.document?.querySelector('script[type="module"][src$="/main.js"],'
+		+ 'script[type="module"][src$="/index.js"], script[type="module"][src$="/P2PSetup.js"]');
+	return entry ? new URL(entry.src).pathname.replace(/[^/]*$/, '') : '/';
+})();
+
+/**
+ * Sets the app's folder. Set by index.js from where it was loaded.
  * @param {string} base Folder path, ending with "/".
  * @public
  */
@@ -41,7 +50,11 @@ coreUtilsModule.getLocationObject = () => {
 		return locationObject;
 	}
 
-	let pathname = '/s/' + window.location.pathname.split('/s/')[1];
+	// Relative to the app's folder, which may itself contain "/s/". Elsewhere (e.g. the start page)
+	// as before: callers rely on getting an object there.
+	const local = window.location.pathname.startsWith(appBase)
+		? '/' + window.location.pathname.slice(appBase.length) : window.location.pathname;
+	const pathname = local.startsWith('/s/') ? local : '/s/' + local.split('/s/')[1];
 	const pathRegex = /^\/s\/([A-Z0-9._-]+)(?:@([A-Z0-9.-:]+))?\/?(?:([A-Z0-9_-]+)\/)?/i.exec(pathname);
 	if (!pathRegex) return null;
 	let [ , webstrateId, remoteHost, tagOrVersion] = pathRegex;

@@ -9,7 +9,9 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { SAFARI, startEnvironment, waitForFunction } from './harness.js';
 
-const BASE = '/~someone/mywebstrates';
+// With "s/" and "/s/" in it, like real home folders (/~clemens/...): strate URLs must only be
+// recognised after the folder.
+const BASE = '/~clemens/s/mywebstrates';
 let env, root, url, id;
 
 beforeAll(async () => {
@@ -24,19 +26,24 @@ afterAll(async () => {
 
 test('the service worker is registered for the app\'s folder', async () => {
 	const page = await env.newPage('scope');
+	let navigations = 0;
+	page.on('framenavigated', (frame) => frame === page.mainFrame() && navigations++);
 	await page.goto(`${env.origin}/`);
 	const scopes = await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map((r) => new URL(r.scope).pathname));
 	expect(scopes).toEqual([`${BASE}/`]);
 	expect(await waitForFunction(page, () => document.querySelectorAll('#content a').length === 3, 10000)).toBe(true);
 	expect(await page.evaluate(() => Array.from(document.querySelectorAll('#content a')).map((a) => new URL(a.href).pathname)))
 		.toEqual([`${BASE}/new`, `${BASE}/new`, `${BASE}/new`]);
+	// The start page stays put (it used to take the folder for a ?s/ link and reload forever).
+	await new Promise((r) => setTimeout(r, 1500));
+	expect(navigations).toBe(1);
 	await page.close();
 });
 
 test('a new strate lives under the folder and syncs between pages', async () => {
 	url = await env.newStrate();
 	expect(new URL(url).pathname).toMatch(new RegExp(`^${BASE}/s/[^/]+/$`));
-	id = new URL(url).pathname.split('/s/')[1].replace(/\/$/, '');
+	id = new URL(url).pathname.split('/s/').pop().replace(/\/$/, '');
 	const pageA = await env.openStrate(url, 'A');
 	const pageB = await env.openStrate(url, 'B');
 	await pageA.evaluate(() => (document.body.innerHTML = '<h1 id="title">under a folder</h1>'));
@@ -57,7 +64,8 @@ test('assets are served under the strate\'s folder', async () => {
 // Not in Safari: the adapter does not report new windows.
 test.skipIf(SAFARI)('copies open under the folder', async () => {
 	const page = await env.openStrate(url, 'copy');
-	const opened = env.browser.waitForTarget((target) => target.url().includes('/s/') && !target.url().includes(id), { timeout: 15000 });
+	const opened = env.browser.waitForTarget((target) => target.type() === 'page'
+		&& new URL(target.url()).pathname.startsWith(`${BASE}/s/`) && !target.url().includes(id), { timeout: 15000 });
 	await page.evaluate(() => webstrate.copy());
 	expect(new URL((await opened).url()).pathname).toMatch(new RegExp(`^${BASE}/s/`));
 	await page.close();
