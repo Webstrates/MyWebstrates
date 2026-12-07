@@ -73,6 +73,24 @@ describe.skipIf(!hasSyncServer || SAFARI)('federation through a sync server', ()
 		expect(await phonePage.evaluate(() => window.__signals[0])).toEqual({ message: 'hello phone', senderId: laptopClientId });
 	}, 30000);
 
+	// On a first visit the service worker serves the page before it has the strate (it does not look
+	// strates up through sync servers), so without the strate's import map: the page reloads once.
+	test('the strate\'s import map works on another device\'s first visit', async () => {
+		await laptopPage.evaluate(() => {
+			webstrate.importMap.addImport('federated-greeting', 'data:text/javascript,export default "hello from the import map"');
+			const script = document.createElement('script');
+			script.type = 'module';
+			script.textContent = 'import greeting from "federated-greeting"; window.__greeting = greeting;';
+			document.body.appendChild(script);
+		});
+		await sleep(1000);
+		const desktop = await device('desktop');
+		const desktopPage = await desktop.openStrate(strateUrl(desktop, id), 'desktop');
+		expect(await waitForFunction(desktopPage, () => window.__greeting === 'hello from the import map', 15000)).toBe(true);
+		await desktop.stop();
+		devices.splice(devices.indexOf(desktop), 1);
+	}, 60000);
+
 	test('the server keeps the strate: a third device loads it after the laptop is gone', async () => {
 		await sleep(1000);
 		await laptop.stop();

@@ -96,13 +96,17 @@ made the upgrade keep serving v2 files.
    Federation *between* Chrome, Firefox and Safari passes (`crossBrowserFederation`:
    loading, live edits, signals, concurrent typing, offline edits).
    Not tested: Safari for the upgrade from v2; mobile browsers.
+   Checked by hand (2026-12-07): a new [Stund](https://github.com/Webstrates/Stund) workspace
+   (`/new?prototypeUrl=…/stund.zip`, the production build) loads and works in Chrome, and
+   federated through a local `subduction_cli` server, Chrome and Firefox edit it together.
+   This found the first-visit import map bug (report.md Part 5).
 4. **No test of real `contentEditable` editing** (Backspace across elements, Enter, typing
    over selections, formatting, paste, undo, emoji). The suites mostly change the DOM from
    scripts; `domStress` only inserts characters. Plan and details: report.md §3.7.
-   The newer upstream suites (ported 2026-12-07) found 27 known failures (`test.fails`), all
-   inherited from `main` where checked; the worst: one non-string value written by any peer
-   bricks a strate, and DOM restructuring as editors do it loses text (report.md §2.4, Part 5).
-   Not blocking the migration, but worth fixing before relying on editors or untrusted peers.
+   The newer upstream suites (ported 2026-12-07) found 27 known failures, all inherited from
+   `main` where checked (e.g. one non-string value written by any peer bricked a strate, DOM
+   restructuring as editors do it lost text). All are fixed on this branch (report.md §2.4,
+   Part 5); what is left as `test.fails` is attribute escaping (report.md §2.1) and item 5.
 5. **No recovery after a failed DOM write.** The page's DOM and the document diverge until
    reload (`databaseErrors.test.js`, `test.fails`). In v3 a storage failure also makes the
    document refuse further local edits.

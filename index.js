@@ -5,6 +5,16 @@ const Automerge = coreRepo.AutomergeRepo;
 window.Automerge = Automerge;
 window.AutomergeCore = Automerge.Automerge;
 
+// The import map the service worker served this page with (see reloadIfServedWithoutImportMap).
+// Read before the strate replaces the document.
+const servedImportMap = (() => {
+	try {
+		return JSON.parse(document.querySelector('script[type="importmap"]')?.textContent || '{}');
+	} catch (error) {
+		return {};
+	}
+})();
+
 const documentProxyObj = {};
 const documentProxy = new Proxy(document, documentProxyObj);
 window.documentProxy = documentProxy;
@@ -171,6 +181,7 @@ if (match) {
 	}, 5000);
 	let rootDoc = await rootHandle.doc();
 	clearTimeout(timeout);
+	await reloadIfServedWithoutImportMap(repo, rootHandle, rootDoc);
 	document.querySelector("#message").remove();
 	let contentHandle;
 	let contentDoc;
@@ -201,6 +212,34 @@ if (match) {
 		<a href="/new">Create a new blank webstrate.</a><br>\
 		<a href="/new?editable">Create a new blank <em>editable</em> webstrate.</a><br>\
 		<a href="/new?prototypeUrl=https://cdn.jsdelivr.net/gh/Webstrates/Codestrates-v2@master/prototypes/web.zip">Create a new codestrate.</a><br>`;
+}
+
+/**
+ * Reloads the page once if it was served without (part of) the strate's import map. The service
+ * worker builds the map from the strate, but on a first visit it may not have the strate yet: it
+ * does not look strates up through sync servers, the page does. Browsers that apply import maps
+ * added later (Chrome) mostly hide this; Firefox fails on the first bare import.
+ */
+async function reloadIfServedWithoutImportMap(repo, rootHandle, rootDoc) {
+	const importMap = rootDoc?.meta?.importMap;
+	if (!importMap) return;
+	const differs = (wanted = {}, served = {}) => Object.entries(wanted)
+		.some(([key, value]) => JSON.stringify(served[key]) !== JSON.stringify(value));
+	if (!differs(importMap.imports, servedImportMap.imports) && !differs(importMap.scopes, servedImportMap.scopes)) return;
+
+	// Once per strate and session, in case the reloaded page still does not get the map.
+	const reloadKey = `importMapReload:${rootHandle.documentId}`;
+	try {
+		if (sessionStorage.getItem(reloadKey)) return;
+		sessionStorage.setItem(reloadKey, '1');
+	} catch (error) {
+		return;
+	}
+	console.log('Reloading: the page was served without the strate\'s import map.');
+	// The service worker reads the strate from the storage it shares with this page.
+	await repo.flush([rootHandle.documentId]);
+	location.reload();
+	await new Promise(() => {}); // Do not start the strate in this page.
 }
 
 function setupSyncServers() {
