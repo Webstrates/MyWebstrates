@@ -62,3 +62,36 @@ test('copy() of an older version has that version’s content', async () => {
 	expect(await title(copy)).toBe('one');
 	await copy.close();
 });
+
+// Adapted from Webstrates 2-versioning.mjs (d2a1636): restores that span several edits, and
+// version 0. MyWebstrates numbers versions by the content document's history, so the exact
+// numbers differ from upstream; the tag payload and auto-tagging cases are server-side.
+test('a restore spanning several edits restores the content exactly, on both pages', async () => {
+	await pageA.evaluate(() => (document.body.innerHTML = ''));
+	expect(await waitForFunction(pageB, () => document.body.innerHTML === '', 5000)).toBe(true);
+	const empty = await pageA.evaluate(() => webstrate.version);
+	await pageA.evaluate(() => document.body.appendChild(Object.assign(document.createElement('h1'), { textContent: 'Heading' })));
+	await pageA.evaluate(() => document.body.appendChild(Object.assign(document.createElement('p'), { textContent: 'Paragraph' })));
+	expect(await waitForFunction(pageB, () => document.body.innerText.includes('Paragraph'), 5000)).toBe(true);
+	const full = await pageA.evaluate(() => webstrate.version);
+	expect(full).toBeGreaterThanOrEqual(empty + 2);
+
+	await pageA.evaluate((v) => webstrate.restore(v), empty);
+	for (const page of [pageA, pageB]) {
+		expect(await waitForFunction(page, () => document.body.innerHTML === '', 5000)).toBe(true);
+	}
+	expect(await pageA.evaluate(() => webstrate.version)).toBeGreaterThan(full);
+
+	// ...and forward again, to the version with both edits.
+	await pageB.evaluate((v) => webstrate.restore(v), full);
+	for (const page of [pageA, pageB]) {
+		expect(await waitForFunction(page, () => document.body.innerText.replace(/\s+/g, ' ').trim() === 'Heading Paragraph', 5000)).toBe(true);
+	}
+});
+
+// Known failure: convertTagOrNumberToVersionHash rejects version 0 (`version < 1`), the
+// first version in the history. Upstream had the same class of bug (0 is falsy) and fixed it.
+test.fails('restoring to version 0 works', async () => {
+	const error = await pageA.evaluate(() => webstrate.restore(0).then(() => null, (e) => e.message));
+	expect(error).toBeNull();
+});
