@@ -10,6 +10,7 @@
 //   CHROME_PATH        Chrome/Chromium executable (default: the macOS Google Chrome location)
 //   MWS_TEST_HEADLESS  set to "false" to watch the browser
 //   MWS_TEST_LOGS      set to "true" to print page console output
+//   MWS_TEST_BROWSER   "safari" to run in Safari instead (safari.js; suites that need Chrome skip)
 
 import puppeteer from 'puppeteer-core';
 import { spawn } from 'node:child_process';
@@ -17,8 +18,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import net from 'node:net';
+import { launchSafari } from './safari.js';
 
 const ROOT = resolve(import.meta.dirname, '../..');
+export const SAFARI = process.env.MWS_TEST_BROWSER === 'safari';
 const CHROME_PATH = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 export const freePort = () =>
@@ -97,11 +100,12 @@ export async function waitForFunction(page, fn, timeout = 2000, ...args) {
  * @param {string} [options.profile] Existing Chrome profile directory; kept on stop().
  */
 export async function startEnvironment({ dist = 'dist', port: fixedPort, profile: existingProfile } = {}) {
+	if (SAFARI && existingProfile) throw new Error('Safari cannot reuse a browser profile');
 	const port = fixedPort ?? (await freePort());
 	let server = await startServer(dist, port);
 
-	const profile = existingProfile ?? mkdtempSync(join(tmpdir(), 'mywebstrates-test-'));
-	const browser = await puppeteer.launch({
+	const profile = SAFARI ? null : existingProfile ?? mkdtempSync(join(tmpdir(), 'mywebstrates-test-'));
+	const browser = SAFARI ? await launchSafari() : await puppeteer.launch({
 		executablePath: CHROME_PATH,
 		headless: process.env.MWS_TEST_HEADLESS !== 'false',
 		userDataDir: profile,
@@ -180,7 +184,7 @@ export async function startEnvironment({ dist = 'dist', port: fixedPort, profile
 		async stop() {
 			await browser.close();
 			await stopServer(server, port);
-			if (!existingProfile) rmSync(profile, { recursive: true, force: true });
+			if (profile && !existingProfile) rmSync(profile, { recursive: true, force: true });
 		},
 	};
 	return env;

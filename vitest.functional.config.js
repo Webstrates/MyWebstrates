@@ -8,6 +8,7 @@ export default defineConfig({
 		hookTimeout: 90000,
 		// Each suite launches its own Chrome and static server; keep the load reasonable.
 		maxWorkers: 2,
-		fileParallelism: true,
+		// safaridriver allows one session at a time.
+		fileParallelism: process.env.MWS_TEST_BROWSER !== 'safari',
 	},
 });

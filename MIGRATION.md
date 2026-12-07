@@ -22,6 +22,7 @@ pass. Some suites need extra setup and are skipped without it:
 | `bigStrate.test.js` | `test/data/2Hza8abPssx369KMRPs6ZASnJQo3.zip` (not committed) |
 | `storageMigration.test.js` | a v2 build: `scripts/buildV2Dist.sh` (builds `main` into `.cache/v2-dist`) |
 | `federation.test.js` | `SUBDUCTION_BIN=/path/to/subduction` (CLI **0.22.0**, see §9) |
+| all, in Safari | `MWS_TEST_BROWSER=safari`, Safari quit, "Allow remote automation" on; windows open on screen |
 
 `clientsAndSignaling.test.js` also passes unchanged against the v2 build, so presence and
 signaling behave the same as before.
@@ -84,16 +85,22 @@ made the upgrade keep serving v2 files.
    federates it to the new server, or a one-off export/import.
 2. **automerge-repo 3 is beta.** Pin, follow the changelog, and rerun the suites (and
    `spike/`) on each new beta.
-3. **Browsers.** Only Chrome is tested. Firefox here is 127 (mid-2024, older than module
-   service worker support and too old for current Puppeteer); Safari needs
-   `sudo safaridriver --enable`.
-4. **No recovery after a failed DOM write.** The page's DOM and the document diverge until
+3. **Browsers.** Chrome and Safari 27 pass the functional suites (Safari:
+   `MWS_TEST_BROWSER=safari`, through safaridriver, `test/functional/safari.js`). In Safari,
+   `bigStrate`, `storageMigration` and `federation` skip: Safari cannot be kept off real
+   sync servers, reuse a profile, or run two sessions; `domStress` types 200 keystrokes
+   instead of 1000. So the upgrade from v2 and federation are Chrome-only. Firefox here is
+   127 (mid-2024, older than module service worker support): untested.
+4. **No test of real `contentEditable` editing** (Backspace across elements, Enter, typing
+   over selections, formatting, paste, undo, emoji). The suites mostly change the DOM from
+   scripts; `domStress` only inserts characters. Plan and details: report.md §3.7.
+5. **No recovery after a failed DOM write.** The page's DOM and the document diverge until
    reload (`databaseErrors.test.js`, `test.fails`). In v3 a storage failure also makes the
    document refuse further local edits.
-5. **P2P lookups.** A node only forwards lookups over connections it opened itself, and the
+6. **P2P lookups.** A node only forwards lookups over connections it opened itself, and the
    P2P page connects *to* the SW, so the SW does not find documents through the P2P page.
    Reversing that connection's direction should fix it; untested, and P2P was flaky before.
-6. **Ops outside a mutation delivery** (e.g. `op-throttle`) and `webstrate.data` loops are
+7. **Ops outside a mutation delivery** (e.g. `op-throttle`) and `webstrate.data` loops are
    still one change each.
 
 ---

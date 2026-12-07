@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import net from 'node:net';
-import { freePort, sleep, startEnvironment, waitForFunction } from './harness.js';
+import { freePort, SAFARI, sleep, startEnvironment, waitForFunction } from './harness.js';
 
 const BIN = process.env.SUBDUCTION_BIN;
 
@@ -47,7 +47,8 @@ async function device(label) {
 
 const strateUrl = (env, id) => `${env.origin}/s/${id}@${host}/`;
 
-describe.skipIf(!BIN || !existsSync(BIN))('federation through a sync server', () => {
+// Not in Safari: it needs two browsers at once, and safaridriver allows one session.
+describe.skipIf(!BIN || !existsSync(BIN) || SAFARI)('federation through a sync server', () => {
 	let laptop, phone, laptopPage, phonePage, id;
 
 	beforeAll(async () => {

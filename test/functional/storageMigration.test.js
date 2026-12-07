@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { freePort, sleep, startEnvironment, waitForFunction } from './harness.js';
+import { freePort, SAFARI, sleep, startEnvironment, waitForFunction } from './harness.js';
 
 const V2_DIST = resolve(import.meta.dirname, '../../.cache/v2-dist');
 
@@ -32,7 +32,8 @@ const isControlledByNewServiceWorker = () =>
 const strates = [];
 let port, profile, env;
 
-describe.skipIf(!existsSync(V2_DIST))('migrating local data from automerge-repo 2', () => {
+// Not in Safari: it reuses browser profiles and imports the big strate (see bigStrate.test.js).
+describe.skipIf(!existsSync(V2_DIST) || SAFARI)('migrating local data from automerge-repo 2', () => {
 	beforeAll(async () => {
 		port = await freePort();
 		profile = mkdtempSync(join(tmpdir(), 'mywebstrates-migration-'));
@@ -95,7 +96,8 @@ describe.skipIf(!existsSync(V2_DIST))('migrating local data from automerge-repo 
 	}, 60000);
 });
 
-describe.skipIf(!existsSync(V2_DIST))('a page that is open during the upgrade', () => {
+// Not in Safari: it reuses browser profiles and imports the big strate (see bigStrate.test.js).
+describe.skipIf(!existsSync(V2_DIST) || SAFARI)('a page that is open during the upgrade', () => {
 	let deployEnv, page, url;
 
 	beforeAll(async () => {
@@ -125,7 +127,8 @@ describe.skipIf(!existsSync(V2_DIST))('a page that is open during the upgrade', 
 
 const BIG_STRATE_ZIP = resolve(import.meta.dirname, '../data/2Hza8abPssx369KMRPs6ZASnJQo3.zip');
 
-describe.skipIf(!existsSync(V2_DIST) || !existsSync(BIG_STRATE_ZIP))('migrating the large real strate', () => {
+// Not in Safari: see bigStrate.test.js.
+describe.skipIf(!existsSync(V2_DIST) || !existsSync(BIG_STRATE_ZIP) || SAFARI)('migrating the large real strate', () => {
 	let bigEnv, url, before;
 
 	const documentState = (page) =>

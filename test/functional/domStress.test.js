@@ -5,10 +5,11 @@
 // sync through the service worker.
 
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { sleep, startEnvironment, waitForFunction } from './harness.js';
+import { SAFARI, sleep, startEnvironment, waitForFunction } from './harness.js';
 
 const PAGES = 6;
-const KEYSTROKES = 1000;
+// Safari types through WebDriver, one keystroke (and window switch) at a time: far slower.
+const KEYSTROKES = SAFARI ? 200 : 1000;
 
 let env, pages, pageA;
 

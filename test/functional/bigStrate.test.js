@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { startEnvironment, waitForFunction } from './harness.js';
+import { SAFARI, startEnvironment, waitForFunction } from './harness.js';
 
 const ZIP = resolve(import.meta.dirname, '../data/2Hza8abPssx369KMRPs6ZASnJQo3.zip');
 const RESULTS = process.env.MWS_BIG_STRATE_RESULTS ?? join(tmpdir(), 'mywebstrates-big-strate.json');
@@ -43,7 +43,8 @@ async function timed(name, fn) {
 	return value;
 }
 
-describe.skipIf(!existsSync(ZIP))('big strate', () => {
+// Not in Safari: it cannot be kept off sync.webstrates.net, which the imported strate federates with.
+describe.skipIf(!existsSync(ZIP) || SAFARI)('big strate', () => {
 	beforeAll(async () => {
 		env = await startEnvironment();
 		await env.installServiceWorker();
