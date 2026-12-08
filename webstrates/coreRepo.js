@@ -12,7 +12,7 @@ import * as AutomergeRepo from "@automerge/automerge-repo/slim";
 import { automergeWasmBase64 } from "@automerge/automerge/automerge.wasm.base64";
 import { initSync as initializeSubduction, createMemorySigner, createWebCryptoSigner } from "@automerge/subduction/slim";
 import { wasmBase64 as subductionWasmBase64 } from "@automerge/subduction/wasm-base64";
-import { SubductionBackend, syncRule, syncAll } from "@automerge/automerge-repo-subduction";
+import { SubductionBackend, syncAll } from "@automerge/automerge-repo-subduction";
 import { IndexedDBStorageAdapter } from "@automerge/automerge-repo-subduction-storage-indexeddb";
 import { WebSocketNetworkAdapter } from "@automerge/automerge-repo-subduction-network-websocket";
 import { messagePortTransport } from "./messagePortTransport.js";
@@ -21,6 +21,8 @@ const coreRepoModule = {};
 
 const SERVICE_WORKER = "mywebstrates-sw";
 const DEFAULT_CONNECT_TIMEOUT = 10000;
+const NO_ACCESS = Object.freeze({ access: false, announce: false });
+const PAGE_ACCESS = Object.freeze({ access: true, announce: false });
 const HEARTBEAT_INTERVAL = 2000;
 // A page connection the service worker has not heard from for this long is closed.
 const PAGE_CONNECTION_TIMEOUT = 30000;
@@ -114,8 +116,64 @@ coreRepoModule.whenWritten = async () => {
 	}
 };
 
+/**
+ * Resolves once a handle has the latest changes its peers reported having, or when no peer
+ * reports within `wait` ms, and at the latest after `timeout` ms. A document found through a
+ * peer is ready once it has a complete prefix of the peer's history, which may lack the latest
+ * changes (e.g. a strate's last asset): wait for this before answering from it.
+ * @param {DocHandle} handle
+ * @return {Promise<void>}
+ */
+coreRepoModule.whenCaughtUp = (handle, { wait = 1000, timeout = 5000 } = {}) => new Promise((resolve) => {
+	const pending = new Map(); // peer ID -> heads (hex) the document lacks
+	const has = (heads) => {
+		try {
+			return AutomergeRepo.Automerge.hasHeads(handle.doc(), heads);
+		} catch {
+			return false;
+		}
+	};
+	const finish = () => {
+		clearTimeout(idle);
+		clearTimeout(limit);
+		handle.off("remote-heads", onHeads);
+		handle.off("change", check);
+		resolve();
+	};
+	const check = () => {
+		for (const [peer, heads] of pending) if (has(heads)) pending.delete(peer);
+		if (reported && pending.size === 0) finish();
+	};
+	let reported = false;
+	const onHeads = ({ peerId, heads }) => {
+		reported = true;
+		pending.set(peerId, AutomergeRepo.decodeHeads(heads));
+		check();
+	};
+	const idle = setTimeout(() => {
+		if (pending.size === 0) finish();
+	}, wait);
+	const limit = setTimeout(finish, timeout);
+	handle.on("remote-heads", onHeads);
+	handle.on("change", check);
+});
+
 /** The draft of the change of `handle` in progress, if any (reads during a change see it). */
 coreRepoModule.draftOf = (handle) => drafts.get(handle);
+
+/**
+ * The ID the backend (and its sync policy) knows a document by: the hex of its binary ID, as
+ * Repo converts it. Undefined for an invalid ID.
+ */
+const backendIdOf = (documentId) => {
+	try {
+		const bytes = AutomergeRepo.documentIdToBinary(String(documentId).replace(/^automerge:/, ""));
+		if (bytes?.length !== 32) return undefined;
+		return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+	} catch {
+		return undefined;
+	}
+};
 
 const base64ToBytes = (base64) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 
@@ -150,23 +208,102 @@ coreRepoModule.createRepo = async ({ role, beforeReady }) => {
 	}
 	signer ??= createMemorySigner();
 
-	// The service worker answers everyone but only starts syncing documents with the pages it
-	// serves, not with sync servers (as with automerge-repo 2's sharePolicy): it holds the
-	// documents of every strate, and those must not leak to another strate's sync server.
-	const announceTo = new Map(); // peerId -> settable rule
-	const ruleFor = (peerId) => {
-		if (!announceTo.has(peerId)) announceTo.set(peerId, syncRule({ access: true, announce: false }));
-		return announceTo.get(peerId);
+	// Every context shares one database with the documents of every strate on this device, and
+	// these must not leak to other strates' sync servers (a server can ask a peer for everything
+	// it stores). So:
+	// - The service worker answers pages and sends them changes to what they asked for, but pushes
+	//   nothing else to them (a page syncs what it has with its servers). The P2P page (a relay)
+	//   gets everything, to sync it with the user's other devices. A sync server gets the
+	//   documents of the strates that use it (createSyncServers().share).
+	// - A page gives its service worker everything, and its sync servers the documents it opened.
+	// - The P2P page syncs everything (its peers are the user's own devices).
+	// Other peers get no access at all, not even to documents they ask for by ID.
+	const sharing = {
+		trusted: new Map(), // peer ID -> rule (the service worker's pages, a page's service worker)
+		shared: new Map(), // documentId -> Set of server URIs (service worker)
+		serverPeers: new Map(), // server URI -> peer ID (service worker)
+		opened: new Set(), // documentIds (page)
+		listeners: new Map(), // `${documentId}/${peerId}` -> Set of callbacks
 	};
-	const syncPolicy = role === "service-worker" ? (documentId, peerId) => ruleFor(peerId) : undefined;
+	const ruleOf = (documentId, peerId) => {
+		if (sharing.trusted.has(peerId)) return sharing.trusted.get(peerId);
+		if (role === "page") return sharing.opened.has(documentId) ? syncAll : NO_ACCESS;
+		for (const uri of sharing.shared.get(documentId) ?? []) {
+			if (sharing.serverPeers.get(uri) === peerId) return syncAll;
+		}
+		return NO_ACCESS;
+	};
+	// Tells the backend about rules that changed for these documents and peers.
+	sharing.notify = (matches) => {
+		for (const [key, callbacks] of sharing.listeners) {
+			const [documentId, peerId] = key.split("/");
+			if (!matches(documentId, peerId)) continue;
+			const rule = ruleOf(documentId, peerId);
+			for (const callback of [...callbacks]) callback(rule);
+		}
+	};
+	// The rule is computed on every read, and only pairs the backend subscribes to (open
+	// documents) are kept, so peers asking for documents cannot grow this.
+	const syncPolicy = role === "p2p" ? undefined : (documentId, peerId) => ({
+		get value() {
+			return ruleOf(documentId, peerId);
+		},
+		subscribe(callback) {
+			const key = `${documentId}/${peerId}`;
+			if (!sharing.listeners.has(key)) sharing.listeners.set(key, new Set());
+			sharing.listeners.get(key).add(callback);
+			return () => {
+				sharing.listeners.get(key)?.delete(callback);
+				if (!sharing.listeners.get(key)?.size) sharing.listeners.delete(key);
+			};
+		},
+	});
 
+	// The documents a page opens (finds, creates, imports, clones) are the ones its servers get.
+	const markOpened = (id) => {
+		const documentId = String(id);
+		if (sharing.opened.has(documentId)) return;
+		sharing.opened.add(documentId);
+		sharing.notify((candidate) => candidate === documentId);
+	};
 	const backend = new SubductionBackend({
 		storage: new IndexedDBStorageAdapter(),
 		signer,
 		...(syncPolicy ? { syncPolicy } : {}),
+		// A page mints the IDs of the documents it creates, to mark them as its own before they are
+		// stored: storing sends a new document to the peers the policy allows right away. As the
+		// default minter: 16 random bytes (not all zero), then 16 zero bytes.
+		...(role === "page" ? {
+			mintDocumentId: () => {
+				const bytes = new Uint8Array(32);
+				do crypto.getRandomValues(bytes.subarray(0, 16)); while (bytes.subarray(0, 16).every((b) => b === 0));
+				markOpened(Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(""));
+				return bytes;
+			},
+		} : {}),
 	});
+	if (role === "page") {
+		const open = backend.open.bind(backend);
+		backend.open = (id) => {
+			markOpened(id);
+			return open(id);
+		};
+		const create = backend.create.bind(backend);
+		backend.create = (records, options = {}) => {
+			if (options.documentId !== undefined) markOpened(options.documentId);
+			return create(records, options);
+		};
+	}
 	const repo = new AutomergeRepo.Repo({ backend });
-	backends.set(repo, { backend, announceToPeer: (peerId) => ruleFor(peerId).set(syncAll) });
+	backends.set(repo, {
+		backend,
+		sharing,
+		// A peer that gets everything (relay) or, for the service worker's pages, what it asks for.
+		trustPeer: (peerId, { relay = true } = {}) => {
+			sharing.trusted.set(peerId, relay ? syncAll : PAGE_ACCESS);
+			sharing.notify((documentId, peer) => peer === peerId);
+		},
+	});
 	if (beforeReady) await beforeReady(repo);
 	return repo;
 };
@@ -176,12 +313,12 @@ coreRepoModule.createRepo = async ({ role, beforeReady }) => {
  * connects, the other accepts. Resolves to the remote peer ID.
  */
 coreRepoModule.connectTransport = (repo, transport, { accept = false, serviceName }) => {
-	const { backend, announceToPeer } = backends.get(repo);
+	const { backend, trustPeer } = backends.get(repo);
 	const connecting = accept
 		? backend.acceptConnection(transport, { serviceName })
 		: backend.addConnection(transport, { serviceName });
 	return connecting.then((peerId) => {
-		announceToPeer(peerId);
+		trustPeer(peerId);
 		return peerId;
 	});
 };
@@ -198,7 +335,7 @@ coreRepoModule.peerIdOf = (repo) => backends.get(repo).backend.peerId;
  */
 coreRepoModule.connectToServiceWorker = async (repo, { timeout = DEFAULT_CONNECT_TIMEOUT, relay = false } = {}) => {
 	if (!navigator.serviceWorker.controller) return false;
-	const { backend } = backends.get(repo);
+	const { backend, trustPeer } = backends.get(repo);
 	let bootId;
 
 	// A node only forwards lookups over connections it opened itself (MIGRATION.md §4.5). The page
@@ -208,9 +345,14 @@ coreRepoModule.connectToServiceWorker = async (repo, { timeout = DEFAULT_CONNECT
 		const channel = new MessageChannel();
 		const transport = new messagePortTransport.MessagePortTransport(channel.port1);
 		navigator.serviceWorker.controller.postMessage({ type: "INIT_PORT", repoId: repo.id, workerOpens }, [channel.port2]);
-		return workerOpens
+		const connecting = workerOpens
 			? backend.acceptConnection(transport, { serviceName: SERVICE_WORKER })
 			: backend.addConnection(transport, { serviceName: SERVICE_WORKER });
+		// The service worker shares this device's storage: it may have everything.
+		return connecting.then((peerId) => {
+			trustPeer(peerId);
+			return peerId;
+		});
 	};
 
 	const connect = async () => {
@@ -276,11 +418,12 @@ coreRepoModule.createServiceWorkerChannel = (repoPromise) => {
 				pages.set(key, { transport, lastSeen: Date.now() });
 				event.waitUntil?.((async () => {
 					const repo = await repoPromise;
-					const { backend, announceToPeer } = backends.get(repo);
+					const { backend, trustPeer } = backends.get(repo);
 					const peerId = workerOpens
 						? await backend.addConnection(transport, { serviceName: SERVICE_WORKER })
 						: await backend.acceptConnection(transport, { serviceName: SERVICE_WORKER });
-					announceToPeer(peerId);
+					// Only the P2P page opens a connection for the worker (workerOpens), to relay.
+					trustPeer(peerId, { relay: Boolean(workerOpens) });
 				})().catch((error) => console.error("Accepting a page connection failed", error)));
 				return true;
 			}
@@ -319,12 +462,23 @@ coreRepoModule.createSyncServers = (repo, { connectTimeout = DEFAULT_CONNECT_TIM
 				const adapter = new WebSocketNetworkAdapter(uri, { connectTimeoutMilliseconds: connectTimeout });
 				if (onStatus) adapter.subscribe((status) => onStatus(uri, status));
 				const connected = (async () => {
-					const { backend } = backends.get(await repo);
+					const { backend, sharing } = backends.get(await repo);
+					let peerKnown;
+					const peerConnected = new Promise((resolve) => (peerKnown = resolve));
 					// start() settles after the first attempt; retries continue regardless.
-					adapter.start((transport, audience) => backend.addConnection(transport, audience)).catch(() => {});
+					adapter.start(async (transport, audience) => {
+						const peerId = await backend.addConnection(transport, audience);
+						// The server's peer ID, for the documents shared with it (shareWithServer).
+						if (sharing.serverPeers.get(uri) !== peerId) {
+							sharing.serverPeers.set(uri, peerId);
+							sharing.notify((documentId, peer) => peer === peerId);
+						}
+						peerKnown();
+						return peerId;
+					}).catch(() => {});
 					let timer;
 					const result = await Promise.race([
-						adapter.connected().then(() => true, () => false),
+						Promise.all([adapter.connected(), peerConnected]).then(() => true, () => false),
 						new Promise((resolve) => {
 							timer = setTimeout(() => resolve(false), connectTimeout);
 						}),
@@ -349,6 +503,25 @@ coreRepoModule.createSyncServers = (repo, { connectTimeout = DEFAULT_CONNECT_TIM
 
 		has(uri) {
 			return servers.has(uri);
+		},
+
+		/**
+		 * Lets the service worker sync these documents with this server: it then asks the server
+		 * for them and sends it their changes. Other documents never reach the server. Does
+		 * nothing in other contexts, which sync everything they open with all their servers.
+		 */
+		async share(uri, documentIds) {
+			const { sharing } = backends.get(await repo);
+			const added = new Set();
+			for (const id of documentIds) {
+				const documentId = backendIdOf(id);
+				if (!documentId) continue;
+				if (!sharing.shared.has(documentId)) sharing.shared.set(documentId, new Set());
+				if (sharing.shared.get(documentId).has(uri)) continue;
+				sharing.shared.get(documentId).add(uri);
+				added.add(documentId);
+			}
+			if (added.size) sharing.notify((documentId) => added.has(documentId));
 		},
 
 		/** The connection status of a server (see onStatus), or undefined if not added. */

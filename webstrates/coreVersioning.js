@@ -298,20 +298,28 @@ versioningModule.copy = async (options = {local: false, version: undefined}) => 
 
 /**
  * Copy the current strate.
- * options.local: If true, the new strate will not be federated.
+ * options.local: If true, the copy stays on this device: it has no sync servers, neither this
+ * strate's federations nor the server in this page's URL.
  * options.version: The version to copy from. If undefined, the current version is copied.
  * The version can either be a number or a version hash.
+ * options.openInNewTab: Open the copy in a new tab (at the same server, unless local).
  */
 Object.defineProperty(globalObject.publicObject, 'copy', {
 		value: async (options = {local: false, version: undefined, openInNewTab: true}) => {
 			let newDocHandle = await versioningModule.copy(options);
 			if (options.openInNewTab) {
 				await new Promise(r => setTimeout(r, 500));
-				window.open(coreUtils.appPath(`s/${newDocHandle.documentId}/`), '_blank');
+				window.open(coreUtils.appPath(`s/${versioningModule.copyPath(newDocHandle.documentId, options)}/`), '_blank');
 			}
 			return newDocHandle;
 		}
 });
+
+/** The path of a copy below s/: at the same sync server as this page, unless options.local. */
+versioningModule.copyPath = (documentId, options = {}) => {
+	const remoteHost = coreUtils.getLocationObject()?.remoteHost;
+	return remoteHost && !options.local ? `${documentId}@${remoteHost}` : documentId;
+};
 
 /**
  * Clone the current strate.

@@ -34,9 +34,16 @@ signaling behave the same as before.
 - **Storage:** Option D. Every context opens the same Subduction IndexedDB database, and
   pages connect to the service worker over a MessagePort and wait for that connection before
   any lookup.
-- **Service worker:** a persistent WebCrypto identity. It only *announces* documents to the
-  pages it serves, not to sync servers (as v2's `sharePolicy` did): it holds every strate's
-  documents, and those must not leak to another strate's server. Pages announce to everyone.
+- **Service worker:** a persistent WebCrypto identity.
+- **Sync rules** (`syncPolicy` in `coreRepo.createRepo`): all contexts share the documents of
+  every strate on the device, and a server can ask a peer for anything it stores, so each
+  context limits what a sync server may have. The service worker syncs with a server only the
+  documents of strates that use it (its URL's server and federations,
+  `createSyncServers().share`), and with pages what they ask for (the P2P page: everything).
+  A page gives its servers only the documents it opened, and its service worker everything.
+  Before 2026-12-08 the service worker announced everything to pages and pages had no rules,
+  so documents of every strate on a device reached the servers of each strate opened on it
+  (`serverSharing.test.js`).
 - **SW lifetime:** pages send a heartbeat every 2 s, which keeps the SW alive and detects
   restarts (pages then reconnect). The SW closes page connections it has not heard from for
   30 s.

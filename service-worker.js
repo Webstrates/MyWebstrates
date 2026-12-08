@@ -13,7 +13,7 @@ try {
 const AutomergeRepo = coreRepo.AutomergeRepo;
 const Automerge = AutomergeRepo.Automerge;
 
-const CACHE_NAME = "v663";
+const CACHE_NAME = "v664";
 
 // Under the Vite dev server (npm run dev) the app is served from source: nothing is precached, app
 // files come from the dev server, and strate pages load index.js instead of the built main.js.
@@ -97,6 +97,84 @@ async function addSyncServer(url) {
 	await syncServers.add(url);
 }
 self.addSyncServer = addSyncServer
+
+// The service worker holds every strate on this device, so it syncs a strate with a sync server
+// only if the strate uses that server: the server in its URL (/s/{id}@{server}/) or one of its
+// federations. Only the strate's own documents are shared with them
+// (coreRepo.createSyncServers().share); other strates never reach those servers.
+
+/** The sync server URI of a strate's {id}@{remote} part, or undefined. */
+const serverUriOf = (strate) => {
+	const remote = strate.split('@')[1]?.split('/')[0];
+	return remote ? coreUtils.syncServerUri(remote) : undefined;
+};
+
+/**
+ * Shares one strate's documents with its sync servers, as they become known: first the root
+ * document with the server in the URL (connecting to it, so the root can be looked up there),
+ * then the servers and documents the root and content documents name.
+ */
+function strateSharing(documentId, serverUri) {
+	const uris = new Set(serverUri ? [serverUri] : []);
+	const ids = new Set([documentId]);
+	const shareAll = () => Promise.all([...uris].map((uri) => syncServers.share(uri, [...ids])));
+	return {
+		/**
+		 * Waits until a document found through the strate's servers has their latest changes (if
+		 * it has servers): found through a peer, a document may lack them at first.
+		 */
+		async caughtUp(handle) {
+			if (uris.size) await coreRepo.whenCaughtUp(handle);
+		},
+		/** Before looking the root document up. */
+		async root() {
+			if (!serverUri) return;
+			await shareAll();
+			await addSyncServer(serverUri);
+		},
+		/** The root document's federations, content documents (also archived ones), assets and cached files. */
+		async rootDoc(rootDoc) {
+			if (!rootDoc) return;
+			for (const host of rootDoc.meta?.federations ?? []) {
+				const uri = coreUtils.syncServerUri(host.replace(/(^\w+:|^)\/\//, ''));
+				if (uris.has(uri)) continue;
+				uris.add(uri);
+				// Not awaited: a federation that is down must not hold up the response.
+				addSyncServer(uri).catch(() => {});
+			}
+			for (const id of [rootDoc.content,
+				...(rootDoc.meta?.archive ?? []).map((archived) => archived.contentDoc),
+				...Object.values(rootDoc.meta?.tags ?? {}).map((tag) => tag.contentDocId)]) {
+				if (id) ids.add(id);
+			}
+			// A legacy strate keeps its content in the root document.
+			await this.contentDoc(rootDoc);
+		},
+		/** A content document's (or a version's) assets and cached files. */
+		async contentDoc(contentDoc) {
+			for (const id of [...(contentDoc?.assets ?? []).map((asset) => asset.id), ...Object.values(contentDoc?.cache ?? {})]) {
+				if (id) ids.add(id);
+			}
+			await shareAll();
+		},
+	};
+}
+
+/** A strate's root and content documents, looked up through its server if it names one. */
+async function findStrate(strate) {
+	const documentId = strate.split('@')[0].split('-').pop();
+	const sharing = strateSharing(documentId, serverUriOf(strate));
+	await sharing.root();
+	const rootHandle = await (await repo).find(`automerge:${documentId}`);
+	await sharing.caughtUp(rootHandle);
+	const rootDoc = await rootHandle.doc();
+	await sharing.rootDoc(rootDoc);
+	const contentHandle = rootDoc.content ? await (await repo).find(`automerge:${rootDoc.content}`) : rootHandle;
+	await sharing.caughtUp(contentHandle);
+	const contentDoc = await contentHandle.doc();
+	await sharing.contentDoc(contentDoc);
+	return { rootHandle, rootDoc, contentHandle, contentDoc };
+}
 
 async function clearOldCaches() {
 	const cacheWhitelist = [CACHE_NAME]
@@ -257,9 +335,7 @@ async function handleLocalFetch(event) {
 }
 
 async function handleAssetsMatch(event, url) {
-	const docId = docIdFromUrl(url.href);
-	const contentDocHandle = await getContentDocHandle(docId);
-	const contentDoc = await contentDocHandle.doc();
+	const { contentDoc } = await findStrate(url.href.match("/s/([^\\/]+)/")[1]);
 	return new Response(JSON.stringify(contentDoc.assets),{
 		status: 200,
 		statusText: 'OK',
@@ -343,13 +419,8 @@ async function handleAssetMatch(event, assetMatch) {
 	const asset = await getAsset();
 	let assetId;
 	if (!asset) {
-		let handle = await (await repo).find(`automerge:${docId}`);
-		let doc = await handle.doc();
-		if (doc.content) {
-			handle = await (await repo).find(`automerge:${doc.content}`);
-			doc = await handle.doc();
-		}
-		for (let asset of doc.assets) {
+		const { contentDoc: doc } = await findStrate(assetMatch[1]);
+		for (let asset of doc.assets ?? []) {
 			if (asset.fileName === filename) {
 				assetId = asset.id;
 			}
@@ -431,7 +502,8 @@ async function handleStrateMatch(event, match, tagOrVersion) {
 		const query = params.toString();
 		return Response.redirect(`${strateBase}${encodeURIComponent(version)}/${query ? '?' + query : ''}`);
 	}
-	if (syncServer) await addSyncServer(coreUtils.syncServerUri(syncServer));
+	const sharing = strateSharing(documentId, syncServer ? coreUtils.syncServerUri(syncServer) : undefined);
+	await sharing.root();
 	let rootDocHandle;
 	try {
 		rootDocHandle = await (await repo).find(`automerge:${documentId}`);
@@ -439,6 +511,7 @@ async function handleStrateMatch(event, match, tagOrVersion) {
 		// Not available (yet): the page itself retries and shows "Could not find strate".
 	}
 	let rootDoc = rootDocHandle?.doc();
+	await sharing.rootDoc(rootDoc);
 	// To make it possible to import automerge and automerge-repo we need to add them to the importMap
 	// If a user imports them, we want to make sure they get the same instance as running in the client
 	// Through globalThis: one of the exports is itself called Automerge, and
@@ -462,9 +535,13 @@ async function handleStrateMatch(event, match, tagOrVersion) {
 
 	if (params.has('raw') || params.has('dl') || params.has('copy')) {
 		if (!rootDoc) return new Response("No such strate", {status: 404, statusText: 'No such strate'});
+		await sharing.caughtUp(rootDocHandle);
+		rootDoc = rootDocHandle.doc();
+		await sharing.rootDoc(rootDoc);
 		let content;
 		try {
-			content = await strateContent(rootDocHandle, rootDoc, tagOrVersion);
+			content = await strateContent(rootDocHandle, rootDoc, tagOrVersion, sharing);
+			await sharing.contentDoc(content.doc);
 		} catch (error) {
 			return new Response(error.message, {status: 404, statusText: 'No such version'});
 		}
@@ -480,10 +557,12 @@ async function handleStrateMatch(event, match, tagOrVersion) {
 				'Content-Disposition': `attachment; filename="${fileName}"`
 			}});
 		}
-		// ?copy: a new strate from this one (or the version), opened in its place (as upstream).
-		const copy = await coreVersions.copy(await repo, rootDocHandle, content.handle, { version: tagOrVersion });
+		// ?copy: a new strate from this one (or the version), opened in its place (as upstream). It
+		// syncs with the same servers, unless ?copy&local: then it stays on this device.
+		const local = params.has('local');
+		const copy = await coreVersions.copy(await repo, rootDocHandle, content.handle, { version: tagOrVersion, local });
 		await (await repo).flush();
-		return Response.redirect(`${BASE}s/${copy.documentId}/`);
+		return Response.redirect(`${BASE}s/${copy.documentId}${syncServer && !local ? '@' + syncServer : ''}/`);
 	}
 
 	return new Response(`<!DOCTYPE html>
@@ -506,11 +585,13 @@ async function handleStrateMatch(event, match, tagOrVersion) {
 }
 
 /**
- * A strate's content document and its content (at tagOrVersion, if given).
+ * A strate's content document and its content (at tagOrVersion, if given), with its servers'
+ * latest changes.
  * @return {Promise<{handle: DocHandle, doc: object}>}
  */
-async function strateContent(rootDocHandle, rootDoc, tagOrVersion) {
+async function strateContent(rootDocHandle, rootDoc, tagOrVersion, sharing) {
 	const handle = rootDoc.content ? await (await repo).find(`automerge:${rootDoc.content}`) : rootDocHandle;
+	await sharing.caughtUp(handle);
 	if (tagOrVersion === undefined) return { handle, doc: await handle.doc() };
 	const version = await coreVersions.resolve(await repo, rootDoc, handle, tagOrVersion);
 	return { handle, doc: coreVersions.docAt(version) };
@@ -628,15 +709,4 @@ const getDocId = async (key) => {
 } catch (ex){
     console.log("SW error", ex);
 
-}
-
-const getContentDocHandle = async (rootDocId) => {
-	const rootDocHandle = await (await repo).find(`automerge:${rootDocId}`);
-	let doc = await rootDocHandle.doc();
-	const contentDocHandle = await (await repo).find(`automerge:${doc.content}`);
-	return contentDocHandle;
-}
-
-const docIdFromUrl = (url) => {
-	return url.match("/s/([^\\/]+)/(.+)")[1].split("@")[0].split("-").pop();
 }
