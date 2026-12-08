@@ -55,7 +55,7 @@ coreUtilsModule.getLocationObject = () => {
 	const local = window.location.pathname.startsWith(appBase)
 		? '/' + window.location.pathname.slice(appBase.length) : window.location.pathname;
 	const pathname = local.startsWith('/s/') ? local : '/s/' + local.split('/s/')[1];
-	const pathRegex = /^\/s\/([A-Z0-9._-]+)(?:@([A-Z0-9.-:]+))?\/?(?:([A-Z0-9_-]+)\/)?/i.exec(pathname);
+	const pathRegex = /^\/s\/([A-Z0-9._-]+)(?:@([A-Z0-9.:-]+))?\/?(?:([A-Z0-9_-]+)\/)?/i.exec(pathname);
 	if (!pathRegex) return null;
 	let [ , webstrateId, remoteHost, tagOrVersion] = pathRegex;
 	if(webstrateId) webstrateId = webstrateId.split('-').pop(); // Remove the description part of the URL
@@ -712,6 +712,28 @@ coreUtilsModule.syncServerUri = (host) => {
 	const hostname = host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
 	const loopback = hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '127.0.0.1' || hostname === '::1';
 	return `${loopback ? 'ws' : 'wss'}://${host}`;
+};
+
+/**
+ * A copy of a JsonML tree in which the relative src of each iframe is resolved against `base`.
+ * A version page (/s/{id}/{version}/) is one level deeper than its strate, so a transcluded
+ * strate's relative address (e.g. ../{otherId}/) would otherwise point into the strate itself.
+ * @param {Array} jsonml JsonML tree.
+ * @param {string} base URL that relative addresses mean, e.g. the live strate's URL.
+ */
+coreUtilsModule.resolveFrameSources = (jsonml, base) => {
+	if (!Array.isArray(jsonml)) return jsonml;
+	const [tag, ...rest] = jsonml;
+	const hasAttributes = rest.length && rest[0] && typeof rest[0] === 'object' && !Array.isArray(rest[0]);
+	let attributes = hasAttributes ? rest[0] : undefined;
+	const children = (hasAttributes ? rest.slice(1) : rest).map((child) => coreUtilsModule.resolveFrameSources(child, base));
+	const src = attributes?.src;
+	if (typeof tag === 'string' && tag.toLowerCase() === 'iframe' && typeof src === 'string'
+		&& src && !/^([a-z][a-z0-9+.-]*:|\/|#)/i.test(src)) {
+		const url = new URL(src, base);
+		attributes = { ...attributes, src: url.pathname + url.search + url.hash };
+	}
+	return attributes ? [tag, attributes, ...children] : [tag, ...children];
 };
 
 coreUtilsModule.isValidUrl = (url) => {

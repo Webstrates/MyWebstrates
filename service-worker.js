@@ -13,7 +13,7 @@ try {
 const AutomergeRepo = coreRepo.AutomergeRepo;
 const Automerge = AutomergeRepo.Automerge;
 
-const CACHE_NAME = "v670";
+const CACHE_NAME = "v672";
 
 // Under the Vite dev server (npm run dev) the app is served from source: nothing is precached, app
 // files come from the dev server, and strate pages load index.js instead of the built main.js.
@@ -34,7 +34,7 @@ const localPath = (url) => {
 const stratesWithCache = new Map();
 
 // The {id}@{remote} part of a strate URL.
-const STRATE_REGEX = /^(?<id>[a-zA-Z0-9._-]+)(?:@(?<remote>[a-zA-Z0-9.-:]+))?$/;
+const STRATE_REGEX = /^(?<id>[a-zA-Z0-9._-]+)(?:@(?<remote>[a-zA-Z0-9.:-]+))?$/;
 
 const SELF_CLOSING_TAGS = ['area', 'base', 'br', 'col', 'embed', 
 	'hr', 'img', 'input', 'keygen', 'link', 'menuitem', 
@@ -330,7 +330,7 @@ async function handleLocalFetch(event) {
 	let assetMatch = local.match("^/s/([^\\/]+)/(.+)");
 	if (assetMatch && !(assetMatch[2] && assetMatch[2].startsWith('?'))) return await handleAssetMatch(event, assetMatch);
 	let urlPart = local;
-	let match = urlPart.match(/^\/s\/(?<id>[a-zA-Z0-9._-]+)(?:@(?<remote>[a-zA-Z0-9.-:]+))?\/?(?:\?(?<query>[a-zA-Z0-9_-]+))?/);
+	let match = urlPart.match(/^\/s\/(?<id>[a-zA-Z0-9._-]+)(?:@(?<remote>[a-zA-Z0-9.:-]+))?\/?(?:\?(?<query>[a-zA-Z0-9_-]+))?/);
 	if (match) return await handleStrateMatch(event, match);
 }
 

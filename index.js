@@ -348,8 +348,11 @@ async function setupWebstrates() {
 		automerge.rootHandle.on('change', (change) => {
 			_automerge.rootDoc = change.doc;
 		});
-		const doc = Array.isArray(contentDoc.dom) ? contentDoc : { ...contentDoc, dom: coreVersions.EMPTY_DOM };
-		await corePopulator.populate(coreDOM.externalDocument, doc);
+		// Transcluded strates are other strates, not part of the version: their relative addresses
+		// mean what they mean in the live strate, one level up from /s/{id}/{version}/.
+		const dom = Array.isArray(contentDoc.dom)
+			? coreUtils.resolveFrameSources(contentDoc.dom, new URL('../', location.href).href) : coreVersions.EMPTY_DOM;
+		await corePopulator.populate(coreDOM.externalDocument, { ...contentDoc, dom });
 		return;
 	}
 	coreOpApplier.listenForOps();

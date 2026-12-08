@@ -111,6 +111,29 @@ describe('static mode', () => {
 		await page.close();
 	}, 20000);
 
+	test('a strate transcluded with a relative address is transcluded on version pages too', async () => {
+		const otherUrl = await env.newStrate();
+		const otherId = new URL(otherUrl).pathname.match(/\/s\/([^/]+)/)[1];
+		await pageA.evaluate((id) => document.body.insertAdjacentHTML('beforeend', `<iframe id="other" src="../${id}/"></iframe>`), otherId);
+		await waitForFunction(pageB, () => document.getElementById('other'), 5000);
+		const version = await pageA.evaluate(() => webstrate.version);
+		const page = await openVersion(`${version}/`);
+		expect(await waitForFunction(page, () => document.getElementById('other')?.contentWindow?.webstrate?.loaded, 20000)).toBe(true);
+		expect(await page.evaluate(() => document.getElementById('other').contentWindow.webstrate.webstrateId)).toBe(otherId);
+		await page.close();
+		await pageA.evaluate(() => document.getElementById('other').remove());
+	}, 40000);
+
+	test('a version address with a sync server in it is a version page', async () => {
+		// The server part used to swallow the version ("localhost:1/first"), so the live strate showed.
+		const withServer = url.replace(/\/s\/([^/]+)\/$/, '/s/$1@localhost:1/');
+		const page = await env.openStrate(new URL('first/', withServer).href, 'version with server');
+		expect(await page.evaluate(() => webstrate.isStatic)).toBe(true);
+		expect(await title(page)).toBe('one');
+		expect(await page.evaluate(() => webstrate.getSyncServers())).toContain('localhost:1');
+		await page.close();
+	}, 30000);
+
 	test('version 0 is the empty strate from before it was created', async () => {
 		const page = await openVersion('0/');
 		expect(await page.evaluate(() => document.body.innerHTML.trim())).toBe('');
