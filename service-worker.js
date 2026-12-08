@@ -13,7 +13,7 @@ try {
 const AutomergeRepo = coreRepo.AutomergeRepo;
 const Automerge = AutomergeRepo.Automerge;
 
-const CACHE_NAME = "v664";
+const CACHE_NAME = "v665";
 
 // Under the Vite dev server (npm run dev) the app is served from source: nothing is precached, app
 // files come from the dev server, and strate pages load index.js instead of the built main.js.
@@ -323,7 +323,7 @@ async function handleLocalFetch(event) {
 	const versionMatch = local.match(/^\/s\/([^\/?]+)\/([A-Za-z0-9_-]+)\/(.*)$/);
 	if (versionMatch) {
 		const [, strate, tagOrVersion, rest] = versionMatch;
-		if (rest && !rest.startsWith('?')) return await handleAssetMatch(event, [null, strate, rest]);
+		if (rest && !rest.startsWith('?')) return await handleAssetMatch(event, [null, strate, rest], tagOrVersion);
 		const strateMatch = strate.match(STRATE_REGEX);
 		if (strateMatch) return await handleStrateMatch(event, strateMatch, tagOrVersion);
 	}
@@ -375,7 +375,8 @@ async function handleNewMatch(event, newMatch) {
 	}
 }
 
-async function handleAssetMatch(event, assetMatch) {
+/** Serves an asset of a strate, or (with tagOrVersion) of one of its versions. */
+async function handleAssetMatch(event, assetMatch, tagOrVersion) {
 	let docId = assetMatch[1].split("@")[0].split("-").pop();
 	let filename = decodeURIComponent(assetMatch[2]);
 	// Check if it is a zip file
@@ -395,7 +396,8 @@ async function handleAssetMatch(event, assetMatch) {
 	const clientsList = await clients.matchAll({ includeUncontrolled: true, type: 'window' });
 	// The page asking, if it shows this strate: it may show an older version, with other assets.
 	const requestingClient = event.clientId ? await clients.get(event.clientId) : undefined;
-	const targetClient = requestingClient?.url.includes(docId)
+	// A version's assets are looked up in the version (pages know their current assets only).
+	const targetClient = tagOrVersion !== undefined ? undefined : requestingClient?.url.includes(docId)
 		? requestingClient
 		: clientsList.find(client => client.url.includes(docId));
 	const messageChannel = new MessageChannel();
@@ -419,7 +421,14 @@ async function handleAssetMatch(event, assetMatch) {
 	const asset = await getAsset();
 	let assetId;
 	if (!asset) {
-		const { contentDoc: doc } = await findStrate(assetMatch[1]);
+		let { rootDoc, contentHandle, contentDoc: doc } = await findStrate(assetMatch[1]);
+		if (tagOrVersion !== undefined) {
+			try {
+				doc = coreVersions.docAt(await coreVersions.resolve(await repo, rootDoc, contentHandle, tagOrVersion));
+			} catch (error) {
+				return new Response(error.message, {status: 404, statusText: 'No such version'});
+			}
+		}
 		for (let asset of doc.assets ?? []) {
 			if (asset.fileName === filename) {
 				assetId = asset.id;

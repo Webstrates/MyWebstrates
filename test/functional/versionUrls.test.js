@@ -94,6 +94,12 @@ describe('static mode', () => {
 		const page = await openVersion('first/');
 		expect(await page.evaluate(async () => (await fetch('note.txt')).text())).toBe('note one');
 		expect(await pageA.evaluate(async () => (await fetch('note.txt')).text())).toBe('note two');
+		// Also from another page (the live one), and an asset added later is not in the version.
+		expect(await pageA.evaluate(async () => (await fetch('first/note.txt')).text())).toBe('note one');
+		await addAsset(pageA, 'later.txt', 'added later');
+		expect(await page.evaluate(async () => (await fetch('later.txt')).status)).toBe(404);
+		expect(await pageA.evaluate(async () => (await fetch('first/later.txt')).status)).toBe(404);
+		expect(await pageA.evaluate(async () => (await fetch('later.txt')).text())).toBe('added later');
 		await page.close();
 	});
 
@@ -130,13 +136,16 @@ describe('?raw, ?dl and ?copy', () => {
 
 	test('?dl downloads the strate, or a version, as a zip', async () => {
 		const id = new URL(url).pathname.split('/s/').pop().replace(/\/$/, '');
-		for (const [path, heading, note, name] of [['?dl', 'two', 'note two', `${id}.zip`], ['first/?dl', 'one', 'note one', `${id}-first.zip`]]) {
+		for (const [path, heading, note, name, files] of [
+			['?dl', 'two', 'note two', `${id}.zip`, ['data.json', 'index.html', 'later.txt', 'meta.json', 'note.txt']],
+			['first/?dl', 'one', 'note one', `${id}-first.zip`, ['data.json', 'index.html', 'meta.json', 'note.txt']],
+		]) {
 			const response = await fetchFrom(pageA, url, path);
 			expect(response.type).toBe('application/zip');
 			expect(response.disposition).toBe(`attachment; filename="${name}"`);
 			const zip = new ZipReader(new BlobReader(new Blob([Buffer.from(response.base64, 'base64')])));
 			const entries = Object.fromEntries((await zip.getEntries()).map((entry) => [entry.filename, entry]));
-			expect(Object.keys(entries).sort()).toEqual(['data.json', 'index.html', 'meta.json', 'note.txt']);
+			expect(Object.keys(entries).sort()).toEqual(files);
 			expect(await entries['index.html'].getData(new TextWriter())).toMatch(new RegExp(`<h1 id="title">${heading}</h1>`, 'i'));
 			expect(await entries['note.txt'].getData(new TextWriter())).toBe(note);
 			await zip.close();
