@@ -13,7 +13,7 @@ try {
 const AutomergeRepo = coreRepo.AutomergeRepo;
 const Automerge = AutomergeRepo.Automerge;
 
-const CACHE_NAME = "v668";
+const CACHE_NAME = "v669";
 
 // Under the Vite dev server (npm run dev) the app is served from source: nothing is precached, app
 // files come from the dev server, and strate pages load index.js instead of the built main.js.

@@ -15,9 +15,13 @@ globalObject.createEvent('clientPart*');
 let clientId;
 let clients = [];
 
-// As upstream, the list includes this client.
+// As upstream, the list includes this client; a page showing a version (static mode) is not a
+// client and has none.
 Object.defineProperty(globalObject.publicObject, 'clients', {
-	get: () => clientId === undefined ? [...clients] : [clientId, ...clients.filter((id) => id !== clientId)]
+	get: () => {
+		if (globalObject.publicObject.isStatic) return [];
+		return clientId === undefined ? [...clients] : [clientId, ...clients.filter((id) => id !== clientId)];
+	}
 });
 
 Object.defineProperty(globalObject.publicObject, 'clientId', {

@@ -6,7 +6,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { BlobReader, TextWriter, ZipReader } from '@zip.js/zip.js';
-import { twoPagesOnNewStrate, waitForFunction } from './harness.js';
+import { sleep, twoPagesOnNewStrate, waitForFunction } from './harness.js';
 
 let env, url, pageA, pageB, versionOne, hashOne;
 
@@ -102,6 +102,14 @@ describe('static mode', () => {
 		expect(await pageA.evaluate(async () => (await fetch('later.txt')).text())).toBe('added later');
 		await page.close();
 	});
+
+	test('a version page is not a client of the strate', async () => {
+		const page = await openVersion('first/');
+		await sleep(6000); // pages announce themselves every 5 s
+		expect(await pageA.evaluate(() => webstrate.clients.length)).toBe(2);
+		expect(await page.evaluate(() => webstrate.clients.length)).toBe(0);
+		await page.close();
+	}, 20000);
 
 	test('version 0 is the empty strate from before it was created', async () => {
 		const page = await openVersion('0/');

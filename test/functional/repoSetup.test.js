@@ -93,3 +93,18 @@ test('a page the service worker dropped for missing heartbeats reconnects', asyn
 	await pageB.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<p id="from-b">from B</p>'));
 	expect(await waitForFunction(pageA, () => document.getElementById('from-b'), 10000)).toBe(true);
 }, 90000);
+
+test('pages loaded at the same time sync with each other', async () => {
+	await pageA.evaluate(() => {
+		document.body.innerHTML = '';
+		for (let i = 0; i < 200; i++) document.body.insertAdjacentHTML('beforeend', `<p>paragraph ${i}</p>`);
+	});
+	await pageA.evaluate(() => webstrate.dataSaved());
+	for (let round = 0; round < 5; round++) {
+		await Promise.all([env.reloadStrate(pageA), env.reloadStrate(pageB)]);
+		await pageA.evaluate((r) => document.body.insertAdjacentHTML('beforeend', `<p id="a-${r}">from A</p>`), round);
+		expect(await waitForFunction(pageB, (r) => document.getElementById(`a-${r}`), 10000, round), `round ${round}: A to B`).toBe(true);
+		await pageB.evaluate((r) => document.body.insertAdjacentHTML('beforeend', `<p id="b-${r}">from B</p>`), round);
+		expect(await waitForFunction(pageA, (r) => document.getElementById(`b-${r}`), 10000, round), `round ${round}: B to A`).toBe(true);
+	}
+}, 180000);
