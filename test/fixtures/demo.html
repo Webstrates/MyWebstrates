@@ -63,7 +63,7 @@ input[type=text] { font: inherit; font-size: 14px; border: 1px solid var(--line)
 .timetravel iframe { width: 100%; height: 100%; border: 0; display: block; }
 .timetravel p { margin: 0; padding: 110px 20px; text-align: center; }
 input[type=range] { flex: 1; accent-color: var(--accent); }
-#companion { width: 100%; height: 260px; border: 1px solid var(--line); border-radius: 10px; margin: 10px 0 12px; background: #fff; }
+#companion { width: 100%; height: 520px; resize: vertical; overflow: auto; border: 1px solid var(--line); border-radius: 10px; margin: 10px 0 12px; background: #fff; }
 .toolbar button { min-width: 36px; }
 select { font: inherit; font-size: 14px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 6px 8px; }
 .log { list-style: none; padding: 0; margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; max-height: 280px; overflow: auto; }
@@ -80,6 +80,16 @@ pre.code:focus { border-color: var(--accent); }
 #figure { width: 100%; height: auto; aspect-ratio: 800 / 260; border: 1px solid var(--line); border-radius: 10px; margin: 10px 0 12px; background: #fff; touch-action: none; }
 .swatch { width: 28px; height: 28px; min-width: 0; padding: 0; border-radius: 50%; border: 3px solid transparent; }
 .swatch.selected { border-color: var(--ink); }
+.servers { list-style: none; padding: 0; margin: 10px 0 0; }
+.servers > li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.servers .strate { font-weight: 600; font-size: 14px; }
+.servers .server { display: inline-flex; align-items: center; gap: 6px; margin: 4px 6px 0 0; font-size: 13px; padding: 2px 4px 2px 10px; border-radius: 999px; border: 1px solid var(--line); }
+.servers .server button { border: none; background: none; padding: 0 4px; color: var(--muted); }
+.status-connected { color: var(--ok); }
+.status-connecting { color: var(--muted); }
+.status-disconnected { color: #c0392b; }
+.missing { padding: 14px 16px; margin: 10px 0 12px; border-radius: 10px; background: var(--accent-soft); }
+.missing p { margin: 0 0 10px; }
 footer { max-width: 1100px; margin: 0 auto; padding: 0 20px 40px; color: var(--muted); font-size: 13px; }
 </style>
 
@@ -139,10 +149,18 @@ footer { max-width: 1100px; margin: 0 auto; padding: 0 20px 40px; color: var(--m
 	</section>
 
 	<section class="card wide">
+		<h2>Sync servers</h2>
+		<p class="hint">Strates live on this device; a sync server shares them with your other devices and with other people. Which servers a strate uses is part of the strate. The transcluded document and figure are strates of their own, so they have their own servers. Everything in a strate goes to its servers.</p>
+		<form class="row" id="server-form"><input type="text" name="host" placeholder="A sync server, e.g. sync.example.net" autocomplete="off"><button class="primary">Add</button><label class="hint" style="margin: 0"><input type="checkbox" name="transcluded" checked=""> Also for the transcluded strates</label></form>
+		<div data-slot="servers"></div>
+	</section>
+
+	<section class="card wide">
 		<h2>Your editor, a shared document</h2>
 		<p class="hint">The document is a strate of its own, with no code: open it on its own and it is just a page. This card is an editor that transcludes it and adds what it lacks: editing, a toolbar, and a style of your choosing that only you see. As in Alice's editor from the original Webstrates paper, tools and documents are separate strates, and one document can have many editors.</p>
 		<div class="row toolbar" data-slot="editor-toolbar"></div>
 		<iframe id="companion" hidden=""></iframe>
+		<div data-slot="companion-note"></div>
 		<div class="row"><button class="primary" id="make-companion">Create the document</button><a class="button" id="open-companion" target="_blank" hidden="">Open the document on its own ↗</a></div>
 	</section>
 
@@ -151,6 +169,7 @@ footer { max-width: 1100px; margin: 0 auto; padding: 0 20px 40px; color: var(--m
 		<p class="hint">From the Webstrates paper's live transclusion of figures: the figure is a strate of its own, an SVG. The pen is a tool in this page that draws on the transcluded figure. Put the figure in the shared document, and it is the same figure there: strokes show up in both, in every tab.</p>
 		<div class="row toolbar" data-slot="figure-toolbar"></div>
 		<iframe id="figure" hidden=""></iframe>
+		<div data-slot="figure-note"></div>
 		<div class="row"><button class="primary" id="make-figure">Create the figure</button><a class="button" id="open-figure" target="_blank" hidden="">Open the figure on its own ↗</a></div>
 	</section>
 
@@ -561,6 +580,34 @@ every(1000, () =&gt; {
 		// designMode and styles it with a transient stylesheet, neither of which is saved in it.
 		const companion = $('#companion');
 		const setHidden = (node, hidden) => { if (node.hidden !== hidden) node.hidden = hidden; };
+		// Transcluded strates are kept as relative addresses (../<id>/ or ../<id>@<server>/), so they
+		// also work in a copy or on another site. Another device finds a strate through the server
+		// in its address, so that is where its first server goes.
+		const strateIdOf = (src) => src && new URL(src, location.href).pathname.match(/\/s\/([^/@]+)/)?.[1];
+		const strateSrc = (id, server) => `../${id}${server ? '@' + server : ''}/`;
+		// 'none' (not created), 'loading', 'ready', or 'missing': the strate is not on this device,
+		// e.g. when only this strate was shared or synced, and the transcluded ones were not.
+		const transcludedState = (frame) => {
+			if (!frame.getAttribute('src')) return 'none';
+			try {
+				if (frame.contentWindow?.webstrate?.loaded) return 'ready';
+				if (frame.contentDocument?.getElementById('message')?.textContent.includes('Could not find')) return 'missing';
+			} catch (e) {}
+			return 'loading';
+		};
+		const missingNote = (what, slot, frame, recreate) => {
+			if (transcludedState(frame) !== 'missing') { draw(slot); return; }
+			const server = new URL(frame.getAttribute('src'), location.href).pathname.match(/@([^/]+)/)?.[1];
+			const create = el('button', { textContent: `Create a new ${what} here` });
+			create.addEventListener('click', recreate);
+			draw(slot, el('div', { className: 'missing' },
+				el('p', { innerHTML: `<b>The ${what} is not on this device.</b> It is a strate of its own, and only this strate reached this device: it was shared or synced without the ${what}.` }),
+				el('p', { textContent: server
+					? `It is looked up through ${server}, which does not have it (or cannot be reached). Whoever has the ${what} can add that server to it in “Sync servers”.`
+					: `It has no sync server, so it only exists on the device where it was made. Whoever has it can add a sync server to it in “Sync servers” (with “Also for the transcluded strates”).` }),
+				create));
+		};
+		const createStrate = async () => strateIdOf((await fetch(new URL('../../new', location.href))).url);
 		const STYLES = {
 			Paper: 'body { max-width: 40em; margin: 0 auto; padding: 24px 28px; font: 17px/1.6 Georgia, "Times New Roman", serif; color: #222; background: #fff; } h1 { font-weight: 400; font-size: 2em; margin: 0 0 0.4em; }',
 			Dark: 'body { max-width: 40em; margin: 0 auto; padding: 24px 28px; font: 16px/1.6 system-ui, sans-serif; color: #e8e2d8; background: #1f1d1b; } h1 { color: #f08a5d; margin: 0 0 0.4em; } b, strong { color: #fff; }',
@@ -601,6 +648,7 @@ every(1000, () =&gt; {
 			const doc = companionDoc();
 			const src = $('#figure').getAttribute('src');
 			if (!doc?.body) { toast('The document has not loaded yet.'); return; }
+			// (The same relative address works inside the document: both are strates in /s/.)
 			if (!src) { toast('Create the figure first, in “A figure, transcluded twice”.'); return; }
 			const frame = doc.createElement('iframe');
 			frame.setAttribute('src', src);
@@ -615,11 +663,13 @@ every(1000, () =&gt; {
 		};
 		const companionUi = () => {
 			const src = companion.getAttribute('src');
-			setHidden(companion, !src);
+			const state = transcludedState(companion);
+			setHidden(companion, !src || state === 'missing');
+			missingNote('document', 'companion-note', companion, () => $('#make-companion').click());
 			setHidden($('#make-companion'), Boolean(src));
 			setHidden($('#open-companion'), !src);
 			if (src && $('#open-companion').getAttribute('href') !== src) $('#open-companion').setAttribute('href', src);
-			draw('editor-toolbar', ...(src ? [
+			draw('editor-toolbar', ...(src && state !== 'missing' ? [
 				command('<b>B</b>', 'Bold', (doc) => doc.execCommand('bold')),
 				command('<i>I</i>', 'Italic', (doc) => doc.execCommand('italic')),
 				command('H', 'Heading', (doc) => doc.execCommand('formatBlock', false, 'h1')),
@@ -633,7 +683,7 @@ every(1000, () =&gt; {
 		companion.addEventListener('load', () => setTimeout(applyEditor, 0));
 		$('#make-companion').addEventListener('click', async () => {
 			$('#make-companion').disabled = true;
-			const created = await fetch(new URL('../../new', location.href));
+			const created = await createStrate();
 			companion.webstrate.on('transcluded', async () => {
 				const doc = companionDoc();
 				if (!doc || doc.querySelector('h1')) return;
@@ -647,7 +697,7 @@ every(1000, () =&gt; {
 				doc.body.replaceChildren(heading, text);
 				await companion.contentWindow.webstrate.dataSaved();
 			});
-			companion.setAttribute('src', created.url);
+			companion.setAttribute('src', strateSrc(created));
 			companionUi();
 			$('#make-companion').disabled = false;
 		});
@@ -696,15 +746,16 @@ every(1000, () =&gt; {
 		const figureInDocument = () => {
 			const doc = companionDoc();
 			const src = figure.getAttribute('src');
-			return Boolean(doc && src && [...doc.querySelectorAll('iframe')].some((f) => f.getAttribute('src') === src));
+			return Boolean(doc && src && [...doc.querySelectorAll('iframe')].some((f) => strateIdOf(f.getAttribute('src')) === strateIdOf(src)));
 		};
 		const figureUi = () => {
 			const src = figure.getAttribute('src');
-			setHidden(figure, !src);
+			setHidden(figure, !src || transcludedState(figure) === 'missing');
+			missingNote('figure', 'figure-note', figure, () => $('#make-figure').click());
 			setHidden($('#make-figure'), Boolean(src));
 			setHidden($('#open-figure'), !src);
 			if (src && $('#open-figure').getAttribute('href') !== src) $('#open-figure').setAttribute('href', src);
-			if (!src) { draw('figure-toolbar'); return; }
+			if (!src || transcludedState(figure) === 'missing') { draw('figure-toolbar'); return; }
 			const swatches = PEN_COLORS.map((color) => {
 				const swatch = el('button', { className: 'swatch' + (color === penColor ? ' selected' : ''), title: `Pen: ${color}` });
 				swatch.style.background = color;
@@ -716,6 +767,8 @@ every(1000, () =&gt; {
 			let put;
 			if (!companion.getAttribute('src')) {
 				put = el('span', { className: 'hint', textContent: 'Create the document above to put the figure in it.' });
+			} else if (transcludedState(companion) === 'missing') {
+				put = el('span', { className: 'hint', textContent: 'The document is not on this device.' });
 			} else if (!companionDoc()?.body) {
 				put = el('span', { className: 'hint', textContent: 'The document is loading…' });
 			} else if (figureInDocument()) {
@@ -731,7 +784,7 @@ every(1000, () =&gt; {
 		companion.webstrate.on('transcluded', figureUi);
 		$('#make-figure').addEventListener('click', async () => {
 			$('#make-figure').disabled = true;
-			const created = await fetch(new URL('../../new', location.href));
+			const created = await createStrate();
 			figure.webstrate.on('transcluded', async () => {
 				const doc = figure.contentDocument;
 				if (!doc || doc.getElementById('figure-svg')) return;
@@ -746,7 +799,7 @@ every(1000, () =&gt; {
 				await figure.contentWindow.webstrate.dataSaved();
 				attachPen();
 			});
-			figure.setAttribute('src', created.url);
+			figure.setAttribute('src', strateSrc(created));
 			$('#make-figure').disabled = false;
 		});
 		new MutationObserver(figureUi).observe(figure, { attributes: true, attributeFilter: ['src'] });
@@ -757,6 +810,110 @@ every(1000, () =&gt; {
 			if (body) new MutationObserver(figureUi).observe(body, { childList: true });
 		});
 		figureUi();
+
+		// Sync servers, of this strate and of the transcluded ones (through their iframes).
+		const strateEntries = () => [
+			{ label: 'This strate', api: () => webstrate },
+			{ label: 'The document', frame: companion },
+			{ label: 'The figure', frame: figure },
+		].map((entry) => {
+			if (!entry.frame) return { ...entry, state: 'ready', api: entry.api() };
+			if (!entry.frame.getAttribute('src')) return { ...entry, state: 'not created yet' };
+			let api;
+			try { api = entry.frame.contentWindow?.webstrate; } catch (e) {}
+			const state = transcludedState(entry.frame);
+			return { ...entry, state: state === 'ready' ? 'ready' : state === 'missing' ? 'not on this device' : 'loading…', api: state === 'ready' ? api : undefined };
+		});
+		const serversOf = (api) => { try { return api.getSyncServers() ?? []; } catch (e) { return []; } };
+		const serverIn = (src) => src && new URL(src, location.href).pathname.match(/\/s\/[^/@]+@([^/]+)/)?.[1];
+		// Points every iframe of a transcluded strate (here, and the figure in the document) at
+		// the given server, or at none.
+		const updateAddresses = async (entry, server) => {
+			const id = strateIdOf(entry.frame.getAttribute('src'));
+			const src = strateSrc(id, server);
+			const frames = [entry.frame, ...[...(companionDoc()?.querySelectorAll('iframe') ?? [])].filter((f) => strateIdOf(f.getAttribute('src')) === id)];
+			let documentChanged = false;
+			for (const frame of frames) {
+				if (frame.getAttribute('src') === src) continue;
+				frame.setAttribute('src', src);
+				if (frame.ownerDocument !== document) documentChanged = true;
+			}
+			if (documentChanged) await companion.contentWindow.webstrate.dataSaved();
+		};
+		const addServer = async (entry, host) => {
+			entry.api.addSyncServer(host);
+			if (entry.frame && !serverIn(entry.frame.getAttribute('src'))) {
+				await entry.api.dataSaved?.();
+				await updateAddresses(entry, host);
+			}
+		};
+		const statusOf = (api, host) => { try { return api.getSyncServerStatus()[host]; } catch (e) { return undefined; } };
+		const drawServers = () => {
+			const entries = strateEntries();
+			// Keep the addresses in step: a transcluded strate with servers is looked up through one.
+			if (!isStatic) for (const entry of entries.slice(1)) {
+				if (!entry.api) continue;
+				const servers = serversOf(entry.api);
+				if (servers.length && !servers.includes(serverIn(entry.frame.getAttribute('src')))) updateAddresses(entry, servers[0]);
+			}
+			const own = serversOf(webstrate);
+			const missing = entries.slice(1).filter((e) => e.api && own.some((host) => !serversOf(e.api).includes(host)));
+			const share = el('button', { textContent: 'Give the transcluded strates this strate\'s servers', disabled: isStatic || !missing.length });
+			share.addEventListener('click', () => {
+				for (const entry of missing) for (const host of own) if (!serversOf(entry.api).includes(host)) addServer(entry, host);
+				setTimeout(drawServers, 300);
+			});
+			draw('servers',
+				el('ul', { className: 'servers' }, ...entries.map((entry) => {
+					const hosts = entry.api ? serversOf(entry.api) : [];
+					return el('li', {},
+						el('div', { className: 'strate', textContent: entry.label }),
+						...(entry.state !== 'ready'
+							? [el('span', { className: 'hint', textContent: entry.state })]
+							: hosts.length
+								? hosts.map((host) => {
+									const status = statusOf(entry.api, host) ?? 'connecting';
+									const remove = el('button', { textContent: '✕', title: `Stop syncing ${entry.label.toLowerCase()} with ${host}`, disabled: isStatic });
+									remove.addEventListener('click', async () => {
+										await entry.api.removeSyncServer(host);
+										if (entry.frame && serverIn(entry.frame.getAttribute('src')) === host) {
+											await updateAddresses(entry, serversOf(entry.api).find((other) => other !== host));
+										}
+										drawServers();
+									});
+									return el('span', { className: 'server' }, `${host} `, el('span', { className: `status-${status}`, textContent: `● ${status}` }), remove);
+								})
+								: [el('span', { className: 'hint', textContent: 'only on this device' })]));
+				})),
+				el('div', { className: 'row', style: 'margin-top: 10px' }, share));
+		};
+		$('#server-form').addEventListener('submit', (e) => {
+			e.preventDefault();
+			if (isStatic) return;
+			const host = e.target.elements.host.value.trim();
+			if (!host) return;
+			const entries = strateEntries().filter((entry, i) => i === 0 || e.target.elements.transcluded.checked);
+			for (const entry of entries) if (entry.api) addServer(entry, host);
+			const skipped = entries.filter((entry) => !entry.api && entry.state !== 'not created yet');
+			if (skipped.length) toast(`${skipped.map((entry) => entry.label).join(' and ')} not loaded yet; use the button below later.`);
+			e.target.elements.host.value = '';
+			setTimeout(drawServers, 300);
+		});
+		webstrate.on('syncServerAdded', drawServers);
+		webstrate.on('syncServerRemoved', drawServers);
+		setInterval(drawServers, 2000);
+		drawServers();
+
+		let lastStates = '';
+		setInterval(() => {
+			const states = `${transcludedState(companion)} ${transcludedState(figure)}`;
+			if (states === lastStates) return;
+			lastStates = states;
+			companionUi();
+			figureUi();
+			drawServers();
+			travelLabel();
+		}, 1000);
 
 		// Time travel through the document: its version pages, in your style.
 		const travel = $('#travel');
@@ -776,10 +933,15 @@ every(1000, () =&gt; {
 		};
 		styleSelect.addEventListener('change', styleTravelFrame);
 		const travelLabel = () => {
-			draw('travel-label', travelReady ? `version ${travel.value} of ${travel.max}` : 'no document yet');
+			const state = transcludedState(companion);
+			draw('travel-label', travelReady ? `version ${travel.value} of ${travel.max}`
+				: state === 'missing' ? 'the document is not on this device' : state === 'none' ? 'no document yet' : 'loading…');
 			setHidden($('#travel-open'), !travelReady);
-			if (travelReady) $('#travel-open').href = `${documentUrl()}${travel.value}/`;
 		};
+		$('#travel-open').addEventListener('click', (e) => {
+			e.preventDefault();
+			if (travelReady) open(`${documentUrl()}${travel.value}/`, '_blank');
+		});
 		const travelHint = (text) => draw('travel', el('div', { className: 'timetravel' }, el('p', { className: 'hint', textContent: text })));
 		travelHint('Create the document above, edit it, then drag the slider to look back.');
 		travel.disabled = true;
