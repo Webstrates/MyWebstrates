@@ -1,0 +1,852 @@
+<title>A little MyWebstrate</title>
+<style id="demo-style">
+:root {
+	--bg: #f6f3ee; --card: #fffdf9; --ink: #26231f; --muted: #7a7268; --line: #e4ddd2;
+	--accent: #d4572a; --accent-soft: #fbe6dc; --ok: #2f8a5b;
+	font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+	:root { --bg: #1b1917; --card: #24211e; --ink: #f1ece4; --muted: #a39a8e; --line: #3a352f; --accent: #f08a5d; --accent-soft: #3d2a20; --ok: #5cc48d; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.45; }
+header { max-width: 1100px; margin: 0 auto; padding: 40px 20px 12px; }
+header h1 { font-size: clamp(28px, 5vw, 44px); margin: 0 0 6px; letter-spacing: -0.02em; outline: none; }
+header p { margin: 0; color: var(--muted); }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.pill { font-size: 13px; padding: 4px 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); color: var(--muted); }
+.pill b { color: var(--ink); font-weight: 600; }
+.pill.saved b { color: var(--ok); }
+.static-banner { background: var(--accent); color: #fff; padding: 10px 20px; text-align: center; }
+.static-banner a { color: #fff; font-weight: 600; }
+main { max-width: 1100px; margin: 0 auto; padding: 12px 20px 60px; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+.card h2 { font-size: 15px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); margin: 0 0 4px; }
+.card .hint { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
+.wide { grid-column: 1 / -1; }
+#notes { min-height: 120px; outline: none; border-radius: 8px; padding: 8px; margin: 0 -8px; }
+#notes:focus { background: var(--accent-soft); }
+button, .button { font: inherit; font-size: 14px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 6px 12px; cursor: pointer; text-decoration: none; display: inline-block; }
+button:hover, .button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+input[type=text] { font: inherit; font-size: 14px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 6px 10px; min-width: 0; flex: 1; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+#todos { list-style: none; padding: 0; margin: 0 0 12px; }
+#todos li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+#todos li .check { width: 22px; height: 22px; padding: 0; border-radius: 50%; flex: none; }
+#todos li[data-done] .check { background: var(--ok); border-color: var(--ok); }
+#todos li[data-done] .text { text-decoration: line-through; color: var(--muted); }
+#todos li .text { flex: 1; }
+#todos li .remove { border: none; background: none; color: var(--muted); padding: 0 4px; }
+.big { font-size: 56px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; margin: 8px 0 14px; }
+.clients { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.client { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 3px 10px 3px 4px; border-radius: 999px; border: 1px solid var(--line); }
+.client i { width: 18px; height: 18px; border-radius: 50%; display: inline-block; }
+.tags { list-style: none; padding: 0; margin: 10px 0; }
+.tags li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.tags a { color: var(--accent); }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 8px; margin-top: 12px; }
+.gallery figure { margin: 0; }
+.gallery img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.gallery figcaption { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.videos { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; margin-top: 12px; }
+.videos figure { margin: 0; position: relative; }
+.videos video { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; background: #000; display: block; }
+.videos figcaption { position: absolute; left: 6px; bottom: 6px; font-size: 12px; color: #fff; background: rgb(0 0 0 / 0.5); padding: 1px 8px; border-radius: 999px; }
+.cursor { position: absolute; pointer-events: none; z-index: 10; transition: left 80ms linear, top 80ms linear; }
+.cursor svg { display: block; }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 18px; border-radius: 999px; font-size: 15px; z-index: 20; animation: pop 2.5s ease forwards; }
+@keyframes pop { 0% { opacity: 0; transform: translate(-50%, 10px); } 10%, 85% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; } }
+.follow-banner { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 30; display: flex; gap: 10px; align-items: center; background: var(--accent); color: #fff; border-radius: 999px; padding: 6px 6px 6px 16px; font-size: 14px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.15); }
+.follow-banner button { background: rgb(255 255 255 / 0.2); border: none; color: #fff; border-radius: 999px; padding: 3px 12px; }
+.timetravel { height: 260px; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; margin-top: 12px; background: var(--bg); }
+.timetravel iframe { width: 100%; height: 100%; border: 0; display: block; }
+.timetravel p { margin: 0; padding: 110px 20px; text-align: center; }
+input[type=range] { flex: 1; accent-color: var(--accent); }
+#companion { width: 100%; height: 260px; border: 1px solid var(--line); border-radius: 10px; margin: 10px 0 12px; background: #fff; }
+.toolbar button { min-width: 36px; }
+select { font: inherit; font-size: 14px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 6px 8px; }
+.log { list-style: none; padding: 0; margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; max-height: 280px; overflow: auto; }
+.log li { display: flex; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.log time { color: var(--muted); flex: none; }
+.log b { flex: none; min-width: 8.5em; color: var(--accent); font-weight: 600; }
+.log span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.code-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.code-grid label { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 4px; }
+pre.code { margin: 0; min-height: 150px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; outline: none; tab-size: 2; }
+pre.code:focus { border-color: var(--accent); }
+.code-output { margin-top: 12px; padding: 12px 14px; border-radius: 8px; border: 1px dashed var(--line); min-height: 48px; }
+.code-output .error { color: #c0392b; font-family: ui-monospace, monospace; font-size: 13px; white-space: pre-wrap; }
+#figure { width: 100%; height: auto; aspect-ratio: 800 / 260; border: 1px solid var(--line); border-radius: 10px; margin: 10px 0 12px; background: #fff; touch-action: none; }
+.swatch { width: 28px; height: 28px; min-width: 0; padding: 0; border-radius: 50%; border: 3px solid transparent; }
+.swatch.selected { border-color: var(--ink); }
+footer { max-width: 1100px; margin: 0 auto; padding: 0 20px 40px; color: var(--muted); font-size: 13px; }
+</style>
+
+<header>
+	<h1 contenteditable="true">A little MyWebstrate</h1>
+	<p>Everything on this page lives in an Automerge document on your device. Open it in a second tab and watch both update.</p>
+	<div class="bar" data-slot="status"></div>
+</header>
+
+<main>
+	<section class="card">
+		<h2>Shared notes</h2>
+		<p class="hint">Just type. The text is part of the page's DOM, which is the document.</p>
+		<div id="notes" contenteditable="true"><p>Webstrates make the page itself the shared, persistent thing. Edit this paragraph, reload, and it is still here.</p></div>
+	</section>
+
+	<section class="card">
+		<h2>To do</h2>
+		<p class="hint">Items are elements in the page; ticking one sets an attribute.</p>
+		<ul id="todos">
+			<li><button class="check" title="Done?"></button><span class="text">Open this strate in two tabs</span><button class="remove" title="Remove">✕</button></li>
+			<li><button class="check" title="Done?"></button><span class="text">Tag a version, then open it</span><button class="remove" title="Remove">✕</button></li>
+			<li><button class="check" title="Done?"></button><span class="text">Drop in a picture</span><button class="remove" title="Remove">✕</button></li>
+		</ul>
+		<form class="row" id="todo-form"><input type="text" placeholder="Something to do…" name="text"><button class="primary">Add</button></form>
+	</section>
+
+	<section class="card">
+		<h2>High fives</h2>
+		<p class="hint">Kept in <code>webstrate.data</code>, a JSON store next to the DOM.</p>
+		<div class="big" data-slot="fives"></div>
+		<div class="row"><button class="primary" id="high-five">✋ High five</button><button id="reset-fives">Reset</button></div>
+	</section>
+
+	<section class="card">
+		<h2>Who's here</h2>
+		<p class="hint">Clients on this strate, and signals: messages that are sent but not stored. Move your pointer — the other tabs see it over the same element, wherever that is in their window.</p>
+		<div data-slot="clients"></div>
+		<div class="row"><button id="wave">👋 Wave to everyone</button><button id="lead">📣 Lead the others</button></div>
+	</section>
+
+	<section class="card">
+		<h2>Versions</h2>
+		<p class="hint">Every change is a version. Tag one to give it a name and a URL of its own.</p>
+		<div data-slot="versions"></div>
+		<form class="row" id="tag-form"><input type="text" placeholder="Tag name, e.g. draft" name="label"><button class="primary">Tag this version</button></form>
+	</section>
+
+	<section class="card">
+		<h2>Take it with you</h2>
+		<p class="hint">The service worker serves these, also offline.</p>
+		<div class="row">
+			<a class="button" href="?raw" target="_blank">View source (?raw)</a>
+			<a class="button" href="?dl">Download zip (?dl)</a>
+			<a class="button" href="?copy&amp;local" target="_blank">Make a copy</a>
+		</div>
+	</section>
+
+	<section class="card wide">
+		<h2>Your editor, a shared document</h2>
+		<p class="hint">The document is a strate of its own, with no code: open it on its own and it is just a page. This card is an editor that transcludes it and adds what it lacks: editing, a toolbar, and a style of your choosing that only you see. As in Alice's editor from the original Webstrates paper, tools and documents are separate strates, and one document can have many editors.</p>
+		<div class="row toolbar" data-slot="editor-toolbar"></div>
+		<iframe id="companion" hidden=""></iframe>
+		<div class="row"><button class="primary" id="make-companion">Create the document</button><a class="button" id="open-companion" target="_blank" hidden="">Open the document on its own ↗</a></div>
+	</section>
+
+	<section class="card wide">
+		<h2>A figure, transcluded twice</h2>
+		<p class="hint">From the Webstrates paper's live transclusion of figures: the figure is a strate of its own, an SVG. The pen is a tool in this page that draws on the transcluded figure. Put the figure in the shared document, and it is the same figure there: strokes show up in both, in every tab.</p>
+		<div class="row toolbar" data-slot="figure-toolbar"></div>
+		<iframe id="figure" hidden=""></iframe>
+		<div class="row"><button class="primary" id="make-figure">Create the figure</button><a class="button" id="open-figure" target="_blank" hidden="">Open the figure on its own ↗</a></div>
+	</section>
+
+	<section class="card wide">
+		<h2>Time travel through the document</h2>
+		<p class="hint">Every version of a strate has a URL of its own (<code>…/42/</code>) that shows it in static mode: read only, never updated. Drag back through the shared document's history.</p>
+		<div class="row"><input type="range" id="travel" min="0" value="0"><span class="pill" data-slot="travel-label"></span><a class="button" id="travel-open" target="_blank">Open ↗</a></div>
+		<div data-slot="travel"></div>
+	</section>
+
+	<section class="card wide">
+		<h2>Code in the page</h2>
+		<p class="hint">As in Codestrates: this code and this CSS are part of the page, stored as text and edited together. When someone changes them, they run again in every tab. Their output is transient, so it is never saved.</p>
+		<div class="code-grid">
+			<div><label for="code-js">JavaScript</label><pre class="code" id="code-js" contenteditable="plaintext-only" spellcheck="false" data-auto="">// Edit me: this code is part of the page, and it runs again
+// in every tab whenever someone changes it.
+// `output` is a transient element; `every(ms, fn)` repeats
+// until the next run.
+every(1000, () =&gt; {
+  const dots = webstrate.clients.map((id) =&gt;
+    `&lt;span class="dot" style="--hue: ${parseInt(id.slice(0, 6), 16) % 360}"&gt;&lt;/span&gt;`).join('');
+  output.innerHTML = `&lt;p&gt;${new Date().toLocaleTimeString()}: ${dots}&lt;/p&gt;`;
+});</pre></div>
+			<div><label for="code-css">CSS</label><pre class="code" id="code-css" contenteditable="plaintext-only" spellcheck="false">/* Edit me: this CSS is part of the page too, and it
+   applies to the whole page, in every tab. */
+.code-output .dot {
+  display: inline-block; width: 18px; height: 18px;
+  margin-left: 6px; border-radius: 50%;
+  background: hsl(var(--hue) 70% 55%);
+  vertical-align: middle;
+}</pre></div>
+		</div>
+		<div class="row" style="margin-top: 10px"><button class="primary" id="run-code">▶ Run</button><label class="hint" style="margin: 0"><input type="checkbox" id="auto-code"> Run for everyone on every change</label></div>
+		<div class="code-output" data-slot="code-output"></div>
+	</section>
+
+	<section class="card wide" id="live">
+		<h2>Live video</h2>
+		<p class="hint">Signal streams: WebRTC media between the clients of this strate, set up through signals. Nothing is stored. Stream an animation drawn on a canvas (or your camera), and the other tabs show it.</p>
+		<div class="row"><button class="primary" id="share-animation">🌈 Stream an animation</button><button id="share-camera">📷 Share camera</button><button id="share-screen">🖥️ Share screen</button><button id="stop-sharing" hidden>Stop sharing</button></div>
+		<div data-slot="videos"></div>
+	</section>
+
+	<section class="card wide">
+		<h2>Pictures</h2>
+		<p class="hint">Files become assets: separate documents, served at the strate's URL by their name.</p>
+		<div class="row"><input type="file" id="picture" accept="image/*" multiple></div>
+		<div data-slot="gallery"></div>
+	</section>
+
+	<section class="card wide">
+		<h2>Event log</h2>
+		<p class="hint">Events of the <code>webstrate</code> object in this tab, as they happen.</p>
+		<div data-slot="log"></div>
+	</section>
+</main>
+
+<footer>Made with MyWebstrates. The page script reattaches its behaviour on every load; the lists it draws are transient, so they are never saved.</footer>
+
+<script id="demo-script">
+(() => {
+	const $ = (selector) => document.querySelector(selector);
+	const el = (tag, props = {}, ...children) => {
+		const node = Object.assign(document.createElement(tag), props);
+		node.append(...children);
+		return node;
+	};
+	// Draws into a transient element in a slot, so nothing drawn here is saved.
+	const draw = (slot, ...children) => {
+		const host = $(`[data-slot="${slot}"]`);
+		if (!host) return;
+		let box = host.querySelector(':scope > [transient]');
+		if (!box) {
+			box = el('div');
+			box.setAttribute('transient', '');
+			host.append(box);
+		}
+		box.replaceChildren(...children);
+	};
+	const hue = (id) => [...String(id)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+	const shortId = (id) => String(id).slice(0, 6);
+	const toast = (text) => {
+		const t = el('div', { className: 'toast', textContent: text });
+		t.setAttribute('transient', '');
+		document.body.append(t);
+		setTimeout(() => t.remove(), 2600);
+	};
+
+	function init() {
+		const isStatic = webstrate.isStatic;
+		// A version page (also the ones shown in Time travel) only shows; it sends no signals.
+		const signal = (message) => { if (!isStatic) webstrate.signal(message); };
+		if (isStatic) {
+			const live = location.pathname.replace(/[^/]+\/$/, '');
+			const banner = el('div', { className: 'static-banner' },
+				`You are looking at version ${webstrate.version}${webstrate.tag() ? ` (“${webstrate.tag()}”)` : ''}. Changes here are not saved. `,
+				el('a', { href: live, textContent: 'Back to the live strate' }));
+			banner.setAttribute('transient', '');
+			document.body.prepend(banner);
+		}
+
+		// Event log.
+		const events = [];
+		let pointerSignals = 0, logQueued = false;
+		const drawLog = () => {
+			logQueued = false;
+			draw('log',
+				el('p', { className: 'hint', textContent: `${pointerSignals} pointer and scroll signals received (not listed).` }),
+				events.length
+					? el('ul', { className: 'log' }, ...events.map((e) => el('li', {}, el('time', { textContent: e.time }), el('b', { textContent: e.type }), el('span', { textContent: e.detail, title: e.detail }))))
+					: el('p', { className: 'hint', textContent: 'Nothing yet. Try a high five, a wave or a tag, or open a second tab.' }));
+		};
+		const queueLog = () => { if (!logQueued) { logQueued = true; requestAnimationFrame(drawLog); } };
+		const logEvent = (type, ...details) => {
+			const detail = details.map((d) => typeof d === 'string' ? d : JSON.stringify(d)).join(' · ');
+			events.unshift({ time: new Date().toLocaleTimeString(), type, detail });
+			events.length = Math.min(events.length, 50);
+			queueLog();
+		};
+		if (!isStatic) {
+			webstrate.on('clientJoin', (id) => logEvent('clientJoin', shortId(id)));
+			webstrate.on('clientPart', (id) => logEvent('clientPart', shortId(id)));
+			webstrate.on('signal', (message, sender) => {
+				if (['pointer', 'view'].includes(message?.type)) { pointerSignals++; queueLog(); }
+				else logEvent('signal', `from ${shortId(sender)}`, message);
+			});
+			webstrate.on('dataChanged', (...args) => logEvent('dataChanged', ...args));
+			webstrate.on('tag', (version, label) => logEvent('tag', label, `version ${version}`));
+			webstrate.on('untag', (version, label) => logEvent('untag', label, `version ${version}`));
+			webstrate.on('asset', (asset) => logEvent('asset', asset.fileName, asset.mimeType ?? ''));
+			webstrate.on('assetDeleted', (...args) => logEvent('assetDeleted', ...args));
+		}
+		drawLog();
+
+		// Status: version and whether changes are saved.
+		let saving = false;
+		const status = () => draw('status',
+			el('span', { className: 'pill', innerHTML: `version <b>${webstrate.version}</b>` }),
+			el('span', { className: 'pill' + (saving ? '' : ' saved'), innerHTML: isStatic ? '<b>read only</b>' : saving ? '<b>saving…</b>' : '<b>✓ saved</b>' }),
+			el('span', { className: 'pill', innerHTML: `<b>${webstrate.clients.length}</b> ${webstrate.clients.length === 1 ? 'client' : 'clients'}` }));
+		let pending;
+		new MutationObserver((records) => {
+			if (isStatic || records.every((r) => r.target.closest?.('[transient]') || [...r.addedNodes, ...r.removedNodes].every((n) => n.hasAttribute?.('transient')))) return;
+			saving = true;
+			status();
+			clearTimeout(pending);
+			pending = setTimeout(async () => {
+				await webstrate.dataSaved();
+				saving = false;
+				status();
+			}, 300);
+		}).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+		status();
+
+		// To do.
+		$('#todos').addEventListener('click', (e) => {
+			const li = e.target.closest('li');
+			if (e.target.closest('.check')) li.toggleAttribute('data-done');
+			if (e.target.closest('.remove')) li.remove();
+		});
+		$('#todo-form').addEventListener('submit', (e) => {
+			e.preventDefault();
+			const input = e.target.elements.text;
+			if (!input.value.trim()) return;
+			$('#todos').append(el('li', {},
+				el('button', { className: 'check', title: 'Done?' }),
+				el('span', { className: 'text', textContent: input.value.trim() }),
+				el('button', { className: 'remove', title: 'Remove', textContent: '✕' })));
+			input.value = '';
+		});
+
+		// High fives in webstrate.data.
+		const fives = () => draw('fives', String(webstrate.data.getItem('fives') ?? 0));
+		const setFives = async (n) => { await webstrate.data.setItem('fives', n); fives(); };
+		$('#high-five').addEventListener('click', () => setFives((webstrate.data.getItem('fives') ?? 0) + 1));
+		$('#reset-fives').addEventListener('click', () => setFives(0));
+		webstrate.on('dataChanged', fives);
+		fives();
+
+		// Clients, waves and pointers.
+		const clients = () => {
+			draw('clients', el('div', { className: 'clients' }, ...webstrate.clients.map((id) => {
+				const dot = el('i');
+				dot.style.background = `hsl(${hue(id)} 70% 55%)`;
+				return el('span', { className: 'client' }, dot, id === webstrate.clientId ? 'you' : shortId(id));
+			})));
+			status();
+		};
+		// A pointer is sent relative to the saved element under it (its wid is the same in every
+		// tab), as fractions of that element's size, so it lands on the same spot whatever the
+		// other tab's window size or scroll position.
+		const cursors = new Map(); // sender -> { node, message }
+		const widOf = (node) => node.webstrate?.id;
+		const byWid = new Map();
+		const elementByWid = (wid) => {
+			let element = byWid.get(wid);
+			if (!element?.isConnected || widOf(element) !== wid) {
+				element = [...document.body.querySelectorAll('*')].find((node) => widOf(node) === wid);
+				byWid.set(wid, element);
+			}
+			return element;
+		};
+		const placeCursor = ({ node, message }) => {
+			const anchor = message.wid && elementByWid(message.wid);
+			const rect = anchor?.getBoundingClientRect();
+			if (!rect?.width) {
+				node.hidden = true;
+				return;
+			}
+			node.hidden = false;
+			node.style.left = `${rect.left + scrollX + message.fx * rect.width}px`;
+			node.style.top = `${rect.top + scrollY + message.fy * rect.height}px`;
+		};
+		const removeCursor = (id) => { cursors.get(id)?.node.remove(); cursors.delete(id); };
+		addEventListener('scroll', () => cursors.forEach(placeCursor), { passive: true });
+		addEventListener('resize', () => cursors.forEach(placeCursor));
+		webstrate.on('clientJoin', (id) => { clients(); toast(`${shortId(id)} joined`); });
+		webstrate.on('clientPart', (id) => { clients(); removeCursor(id); });
+		webstrate.on('signal', (message, sender) => {
+			if (message?.type === 'wave') toast(`👋 from ${shortId(sender)}`);
+			if (message?.type === 'pointer-gone') removeCursor(sender);
+			if (message?.type === 'pointer') {
+				let cursor = cursors.get(sender);
+				if (!cursor) {
+					const node = el('div', { className: 'cursor', innerHTML: `<svg width="18" height="22" viewBox="0 0 18 22"><path d="M1 1l15 9-7 2-3 8z" fill="hsl(${hue(sender)} 70% 55%)" stroke="white" stroke-width="1.5"/></svg>` });
+					node.setAttribute('transient', '');
+					document.body.append(node);
+					cursor = { node };
+					cursors.set(sender, cursor);
+				}
+				cursor.message = message;
+				placeCursor(cursor);
+			}
+		});
+		$('#wave').addEventListener('click', () => { signal({ type: 'wave' }); toast('👋 sent'); });
+		let lastPointer = 0;
+		document.addEventListener('pointermove', (e) => {
+			const now = Date.now();
+			if (now - lastPointer < 50) return;
+			lastPointer = now;
+			let anchor = e.target;
+			while (anchor && !widOf(anchor)) anchor = anchor.parentElement;
+			if (!anchor) return;
+			const rect = anchor.getBoundingClientRect();
+			signal({
+				type: 'pointer', wid: widOf(anchor),
+				fx: (e.clientX - rect.left) / rect.width, fy: (e.clientY - rect.top) / rect.height,
+			});
+		});
+		document.documentElement.addEventListener('pointerleave', () => signal({ type: 'pointer-gone' }));
+
+		// Follow the leader: the leader sends what is in the middle of its window (anchored like
+		// the pointers), and followers scroll to put the same spot in the middle of theirs.
+		let leading = false, following;
+		const viewMessage = () => {
+			let anchor = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+			while (anchor && !widOf(anchor)) anchor = anchor.parentElement;
+			if (!anchor) return;
+			const rect = anchor.getBoundingClientRect();
+			return { type: 'view', wid: widOf(anchor), fy: (innerHeight / 2 - rect.top) / rect.height };
+		};
+		let lastView = 0, viewTimer;
+		const sendView = () => {
+			if (!leading) return;
+			clearTimeout(viewTimer);
+			const wait = 120 - (Date.now() - lastView);
+			if (wait > 0) { viewTimer = setTimeout(sendView, wait); return; }
+			lastView = Date.now();
+			const message = viewMessage();
+			if (message) signal(message);
+		};
+		const follow = (leader) => {
+			following = leader;
+			document.querySelector('.follow-banner')?.remove();
+			if (!leader) return;
+			const stop = el('button', { textContent: 'Stop' });
+			stop.addEventListener('click', () => follow(undefined));
+			const banner = el('div', { className: 'follow-banner' }, `Following ${shortId(leader)}`, stop);
+			banner.setAttribute('transient', '');
+			document.body.append(banner);
+		};
+		const lead = (on) => {
+			leading = on;
+			$('#lead').textContent = on ? '✋ Stop leading' : '📣 Lead the others';
+			signal({ type: on ? 'lead' : 'unlead' });
+			if (on) { follow(undefined); lastView = 0; sendView(); }
+		};
+		$('#lead').addEventListener('click', () => lead(!leading));
+		addEventListener('scroll', sendView, { passive: true });
+		addEventListener('resize', sendView);
+		webstrate.on('clientJoin', () => { if (leading) { signal({ type: 'lead' }); lastView = 0; sendView(); } });
+		webstrate.on('clientPart', (id) => { if (id === following) follow(undefined); });
+		webstrate.on('signal', (message, sender) => {
+			if (message?.type === 'lead') { if (leading) lead(false); follow(sender); }
+			if (message?.type === 'unlead' && sender === following) follow(undefined);
+			if (message?.type === 'view' && sender === following) {
+				const anchor = elementByWid(message.wid);
+				if (!anchor) return;
+				const rect = anchor.getBoundingClientRect();
+				scrollTo({ top: scrollY + rect.top + message.fy * rect.height - innerHeight / 2, behavior: 'smooth' });
+			}
+		});
+		clients();
+
+		// Versions and tags.
+		const versions = () => {
+			const tags = Object.keys(webstrate.tags).reverse();
+			draw('versions',
+				el('p', { className: 'hint', innerHTML: `This is version <b>${webstrate.version}</b>.` }),
+				tags.length
+					? el('ul', { className: 'tags' }, ...tags.map((label) => el('li', {},
+						el('span', { textContent: label }),
+						el('a', { href: `${encodeURIComponent(label)}/`, target: '_blank', textContent: 'open ↗' }))))
+					: el('p', { className: 'hint', textContent: 'No tags yet.' }));
+		};
+		$('#tag-form').addEventListener('submit', (e) => {
+			e.preventDefault();
+			const input = e.target.elements.label;
+			try {
+				webstrate.tag(input.value.trim());
+				input.value = '';
+			} catch (error) {
+				toast(error.message);
+			}
+		});
+		webstrate.on('tag', versions);
+		webstrate.on('untag', versions);
+		setInterval(() => { versions(); if (!saving) status(); }, 1500);
+		versions();
+
+		// Live video through signal streams.
+		const live = $('#live').webstrate;
+		const videos = new Map();
+		const drawVideos = () => draw('videos', videos.size
+			? el('div', { className: 'videos' }, ...videos.values())
+			: el('p', { className: 'hint', textContent: 'Nobody is sharing.' }));
+		const showVideo = (key, stream, label) => {
+			const video = el('video', { srcObject: stream, autoplay: true, muted: true, playsInline: true });
+			videos.set(key, el('figure', {}, video, el('figcaption', { textContent: label })));
+			drawVideos();
+		};
+		const hideVideo = (key) => { videos.delete(key); drawVideos(); };
+		if (!isStatic) live.on('signalStream', (sender, meta, accept) => {
+			const stub = accept((stream) => showVideo(sender, stream, meta?.label || shortId(sender)));
+			stub.onclose(() => hideVideo(sender));
+		});
+		webstrate.on('clientPart', hideVideo);
+		let sharing;
+		const share = (stream, label) => {
+			stopSharing();
+			const stubs = [];
+			const streamer = (clientId, connect) => stubs.push(connect(stream, { label: `${shortId(webstrate.clientId)}: ${label}` }, () => {}));
+			live.signalStream(streamer);
+			sharing = { stream, streamer, stubs };
+			showVideo('me', stream, `you: ${label}`);
+			// Sharing can also be stopped from the browser's own controls.
+			stream.getVideoTracks()[0]?.addEventListener('ended', () => sharing?.stream === stream && stopSharing());
+			$('#stop-sharing').hidden = false;
+		};
+		const stopSharing = () => {
+			if (!sharing) return;
+			live.stopStreamSignal(sharing.streamer);
+			sharing.stubs.forEach((stub) => stub.close());
+			sharing.stream.getTracks().forEach((track) => track.stop());
+			clearInterval(sharing.timer);
+			sharing = undefined;
+			hideVideo('me');
+			$('#stop-sharing').hidden = true;
+		};
+		$('#share-camera').addEventListener('click', async () => {
+			try {
+				share(await navigator.mediaDevices.getUserMedia({ video: true }), 'camera');
+			} catch (error) {
+				toast(`No camera: ${error.message}`);
+			}
+		});
+		$('#share-animation').addEventListener('click', () => {
+			const canvas = Object.assign(document.createElement('canvas'), { width: 320, height: 240 });
+			const ctx = canvas.getContext('2d');
+			const own = hue(webstrate.clientId);
+			let t = 0;
+			const timer = setInterval(() => {
+				t += 1;
+				ctx.fillStyle = `hsl(${(own + t * 2) % 360} 60% 20%)`;
+				ctx.fillRect(0, 0, 320, 240);
+				for (let i = 0; i < 6; i++) {
+					ctx.fillStyle = `hsl(${(own + i * 60 + t * 4) % 360} 80% 60%)`;
+					ctx.beginPath();
+					ctx.arc(160 + Math.cos(t / 15 + i) * 90, 120 + Math.sin(t / 11 + i * 2) * 70, 18, 0, Math.PI * 2);
+					ctx.fill();
+				}
+			}, 40);
+			share(canvas.captureStream(25), 'animation');
+			sharing.timer = timer;
+		});
+		$('#share-screen').addEventListener('click', async () => {
+			try {
+				share(await navigator.mediaDevices.getDisplayMedia({ video: true }), 'screen');
+			} catch (error) {
+				toast(`No screen: ${error.message}`);
+			}
+		});
+		$('#stop-sharing').addEventListener('click', stopSharing);
+		drawVideos();
+
+		// An editor for another strate (as Alice's editor in the Webstrates paper): the document is
+		// a plain strate, made on first use and transcluded. The editor makes it editable with
+		// designMode and styles it with a transient stylesheet, neither of which is saved in it.
+		const companion = $('#companion');
+		const setHidden = (node, hidden) => { if (node.hidden !== hidden) node.hidden = hidden; };
+		const STYLES = {
+			Paper: 'body { max-width: 40em; margin: 0 auto; padding: 24px 28px; font: 17px/1.6 Georgia, "Times New Roman", serif; color: #222; background: #fff; } h1 { font-weight: 400; font-size: 2em; margin: 0 0 0.4em; }',
+			Dark: 'body { max-width: 40em; margin: 0 auto; padding: 24px 28px; font: 16px/1.6 system-ui, sans-serif; color: #e8e2d8; background: #1f1d1b; } h1 { color: #f08a5d; margin: 0 0 0.4em; } b, strong { color: #fff; }',
+			Typewriter: 'body { max-width: 40em; margin: 0 auto; padding: 24px 28px; font: 15px/1.7 "Courier New", ui-monospace, monospace; color: #2b2b2b; background: #f4efe1; } h1 { font-size: 1.4em; text-transform: uppercase; letter-spacing: 0.08em; margin: 0 0 0.8em; }',
+		};
+		let styleName = 'Paper';
+		try { styleName = localStorage.getItem('demo-editor-style') in STYLES ? localStorage.getItem('demo-editor-style') : styleName; } catch (e) {}
+		const companionDoc = () => { try { return companion.contentDocument?.body ? companion.contentDocument : undefined; } catch (e) { return undefined; } };
+		const applyEditor = () => {
+			const doc = companionDoc();
+			if (!doc) return;
+			if (!isStatic && doc.designMode !== 'on') doc.designMode = 'on';
+			let style = doc.getElementById('editor-style');
+			if (!style) {
+				style = doc.createElement('style');
+				style.id = 'editor-style';
+				style.setAttribute('transient', '');
+				doc.head.append(style);
+			}
+			style.textContent = STYLES[styleName];
+		};
+		const command = (label, title, run) => {
+			const button = el('button', { innerHTML: label, title });
+			button.addEventListener('mousedown', (e) => e.preventDefault()); // keeps the selection in the document
+			button.addEventListener('click', () => { const doc = companionDoc(); if (doc) run(doc); });
+			return button;
+		};
+		const styleSelect = el('select', { title: 'Your style for the document (only you see it)' },
+			...Object.keys(STYLES).map((name) => el('option', { value: name, textContent: name, selected: name === styleName })));
+		styleSelect.addEventListener('change', () => {
+			styleName = styleSelect.value;
+			try { localStorage.setItem('demo-editor-style', styleName); } catch (e) {}
+			applyEditor();
+		});
+		const companionUi = () => {
+			const src = companion.getAttribute('src');
+			setHidden(companion, !src);
+			setHidden($('#make-companion'), Boolean(src));
+			setHidden($('#open-companion'), !src);
+			if (src && $('#open-companion').getAttribute('href') !== src) $('#open-companion').setAttribute('href', src);
+			draw('editor-toolbar', ...(src ? [
+				command('<b>B</b>', 'Bold', (doc) => doc.execCommand('bold')),
+				command('<i>I</i>', 'Italic', (doc) => doc.execCommand('italic')),
+				command('H', 'Heading', (doc) => doc.execCommand('formatBlock', false, 'h1')),
+				command('¶', 'Paragraph', (doc) => doc.execCommand('formatBlock', false, 'p')),
+				command('•', 'List', (doc) => doc.execCommand('insertUnorderedList')),
+				el('span', { className: 'hint', textContent: 'Style:' }), styleSelect,
+			] : []));
+		};
+		companion.webstrate.on('transcluded', applyEditor);
+		companion.addEventListener('load', () => setTimeout(applyEditor, 0));
+		$('#make-companion').addEventListener('click', async () => {
+			$('#make-companion').disabled = true;
+			const created = await fetch(new URL('../../new', location.href));
+			companion.webstrate.on('transcluded', async () => {
+				const doc = companionDoc();
+				if (!doc || doc.querySelector('h1')) return;
+				doc.title = 'A shared document';
+				const heading = doc.createElement('h1');
+				heading.textContent = 'A shared document';
+				const text = doc.createElement('p');
+				text.textContent = 'This document is a strate of its own, with no code. The demo strate transcludes it and edits it; open it on its own and it is a plain page. Select some text and use the toolbar.';
+				doc.body.replaceChildren(heading, text);
+				await companion.contentWindow.webstrate.dataSaved();
+			});
+			companion.setAttribute('src', created.url);
+			companionUi();
+			$('#make-companion').disabled = false;
+		});
+		// The document may also be created in another tab.
+		new MutationObserver(companionUi).observe(companion, { attributes: true, attributeFilter: ['src'] });
+		companionUi();
+
+		// A figure, transcluded twice: an SVG strate, drawn on by a pen that lives in this page (an
+		// instrument, in the paper's terms) and also transcluded into the shared document.
+		const figure = $('#figure');
+		const PEN_COLORS = ['#26231f', '#d4572a', '#2f8a5b', '#3b6fd4'];
+		let penColor = PEN_COLORS[0];
+		const figureSvg = () => { try { return figure.contentDocument?.getElementById('figure-svg'); } catch (e) { return undefined; } };
+		const attachPen = () => {
+			const svg = figureSvg();
+			if (!svg || isStatic || svg.penAttached) return;
+			svg.penAttached = true; // a property, so not saved
+			let path, points;
+			const point = (e) => {
+				const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+				return `${Math.round(p.x * 10) / 10} ${Math.round(p.y * 10) / 10}`;
+			};
+			svg.addEventListener('pointerdown', (e) => {
+				svg.setPointerCapture(e.pointerId);
+				path = svg.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'path');
+				points = [`M ${point(e)}`];
+				path.setAttribute('d', points[0]);
+				path.setAttribute('fill', 'none');
+				path.setAttribute('stroke', penColor);
+				path.setAttribute('stroke-width', '3');
+				path.setAttribute('stroke-linecap', 'round');
+				path.setAttribute('stroke-linejoin', 'round');
+				svg.append(path);
+			});
+			let lastMove = 0;
+			svg.addEventListener('pointermove', (e) => {
+				if (!path || Date.now() - lastMove < 30) return;
+				lastMove = Date.now();
+				points.push(`L ${point(e)}`);
+				path.setAttribute('d', points.join(' '));
+			});
+			const end = () => { path = undefined; };
+			svg.addEventListener('pointerup', end);
+			svg.addEventListener('pointercancel', end);
+		};
+		const figureInDocument = () => {
+			const doc = companionDoc();
+			const src = figure.getAttribute('src');
+			return Boolean(doc && src && [...doc.querySelectorAll('iframe')].some((f) => f.getAttribute('src') === src));
+		};
+		const figureUi = () => {
+			const src = figure.getAttribute('src');
+			setHidden(figure, !src);
+			setHidden($('#make-figure'), Boolean(src));
+			setHidden($('#open-figure'), !src);
+			if (src && $('#open-figure').getAttribute('href') !== src) $('#open-figure').setAttribute('href', src);
+			if (!src) { draw('figure-toolbar'); return; }
+			const swatches = PEN_COLORS.map((color) => {
+				const swatch = el('button', { className: 'swatch' + (color === penColor ? ' selected' : ''), title: `Pen: ${color}` });
+				swatch.style.background = color;
+				swatch.addEventListener('click', () => { penColor = color; figureUi(); });
+				return swatch;
+			});
+			const clear = el('button', { textContent: 'Clear' });
+			clear.addEventListener('click', () => figureSvg()?.querySelectorAll('path').forEach((path) => path.remove()));
+			const put = el('button', { textContent: figureInDocument() ? '✓ In the document' : 'Put it in the document', disabled: figureInDocument() || !companionDoc() });
+			put.addEventListener('click', async () => {
+				const doc = companionDoc();
+				if (!doc || figureInDocument()) return;
+				const frame = doc.createElement('iframe');
+				frame.setAttribute('src', src);
+				frame.setAttribute('style', 'display: block; width: 100%; aspect-ratio: 800 / 260; border: 1px solid #ddd; border-radius: 6px; margin: 1em 0;');
+				doc.body.append(frame);
+				await companion.contentWindow.webstrate.dataSaved();
+				figureUi();
+			});
+			draw('figure-toolbar', ...swatches, clear, put);
+		};
+		figure.webstrate.on('transcluded', attachPen);
+		figure.addEventListener('load', () => setTimeout(attachPen, 0));
+		companion.webstrate.on('transcluded', figureUi);
+		$('#make-figure').addEventListener('click', async () => {
+			$('#make-figure').disabled = true;
+			const created = await fetch(new URL('../../new', location.href));
+			figure.webstrate.on('transcluded', async () => {
+				const doc = figure.contentDocument;
+				if (!doc || doc.getElementById('figure-svg')) return;
+				doc.title = 'A figure';
+				const style = doc.createElement('style');
+				style.textContent = 'html, body { margin: 0; height: 100%; background: #fff; } #figure-svg { display: block; width: 100%; height: 100%; }';
+				doc.head.append(style);
+				const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+				svg.id = 'figure-svg';
+				svg.setAttribute('viewBox', '0 0 800 260');
+				doc.body.replaceChildren(svg);
+				await figure.contentWindow.webstrate.dataSaved();
+				attachPen();
+			});
+			figure.setAttribute('src', created.url);
+			$('#make-figure').disabled = false;
+		});
+		new MutationObserver(figureUi).observe(figure, { attributes: true, attributeFilter: ['src'] });
+		figureUi();
+
+		// Time travel through the document: its version pages, in your style.
+		const travel = $('#travel');
+		const documentUrl = () => { const src = companion.getAttribute('src'); return src && (src.endsWith('/') ? src : `${src}/`); };
+		const documentVersion = () => { try { return companion.contentWindow?.webstrate?.version; } catch (e) { return undefined; } };
+		let travelFrame, travelTimer, travelReady = false;
+		const styleTravelFrame = () => {
+			const doc = travelFrame?.contentDocument;
+			if (!doc?.head) return;
+			let style = doc.getElementById('editor-style');
+			if (!style) {
+				style = doc.createElement('style');
+				style.id = 'editor-style';
+				doc.head.append(style);
+			}
+			style.textContent = STYLES[styleName];
+		};
+		styleSelect.addEventListener('change', styleTravelFrame);
+		const travelLabel = () => {
+			draw('travel-label', travelReady ? `version ${travel.value} of ${travel.max}` : 'no document yet');
+			setHidden($('#travel-open'), !travelReady);
+			if (travelReady) $('#travel-open').href = `${documentUrl()}${travel.value}/`;
+		};
+		const travelHint = (text) => draw('travel', el('div', { className: 'timetravel' }, el('p', { className: 'hint', textContent: text })));
+		travelHint('Create the document above, edit it, then drag the slider to look back.');
+		travel.disabled = true;
+		travel.addEventListener('input', () => {
+			travelLabel();
+			clearTimeout(travelTimer);
+			travelTimer = setTimeout(() => {
+				if (!travelFrame) {
+					travelFrame = el('iframe', { title: 'An earlier version of the document' });
+					travelFrame.addEventListener('load', () => {
+						// The version page fills itself in after loading.
+						const frame = travelFrame;
+						const poll = setInterval(() => {
+							if (frame.contentWindow?.webstrate?.loaded) { clearInterval(poll); styleTravelFrame(); }
+						}, 100);
+						setTimeout(() => clearInterval(poll), 10000);
+					});
+					draw('travel', el('div', { className: 'timetravel' }, travelFrame));
+				}
+				travelFrame.src = `${documentUrl()}${travel.value}/`;
+			}, 300);
+		});
+		setInterval(() => {
+			const version = documentVersion();
+			if (version === undefined || (travelReady && Number(travel.max) === version)) return;
+			const atEnd = !travelReady || travel.value === travel.max;
+			travelReady = true;
+			travel.disabled = false;
+			travel.max = version;
+			if (atEnd) travel.value = version;
+			travelLabel();
+		}, 1000);
+		travelLabel();
+
+		// Code in the page (Codestrates' code and style paragraphs): run with a transient output
+		// element and an every() whose timers stop before the next run; CSS goes into a
+		// transient style element. The data-auto attribute is shared, like the code.
+		const codeJs = $('#code-js'), codeCss = $('#code-css');
+		let codeTimers = [];
+		const runCode = () => {
+			codeTimers.forEach(clearInterval);
+			codeTimers = [];
+			const output = el('div');
+			draw('code-output', output);
+			const every = (ms, fn) => { fn(); codeTimers.push(setInterval(fn, ms)); };
+			try {
+				new Function('output', 'every', 'webstrate', codeJs.textContent)(output, every, webstrate);
+			} catch (error) {
+				draw('code-output', el('div', { className: 'error', textContent: String(error) }));
+			}
+		};
+		const applyCss = () => {
+			let style = document.getElementById('code-css-applied');
+			if (!style) {
+				style = el('style', { id: 'code-css-applied' });
+				style.setAttribute('transient', '');
+				document.head.append(style);
+			}
+			style.textContent = codeCss.textContent;
+		};
+		$('#run-code').addEventListener('click', runCode);
+		$('#auto-code').checked = codeJs.hasAttribute('data-auto');
+		$('#auto-code').addEventListener('change', (e) => codeJs.toggleAttribute('data-auto', e.target.checked));
+		let codeTimer;
+		new MutationObserver(() => {
+			$('#auto-code').checked = codeJs.hasAttribute('data-auto');
+			clearTimeout(codeTimer);
+			codeTimer = setTimeout(() => { if (codeJs.hasAttribute('data-auto')) runCode(); }, 600);
+		}).observe(codeJs, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-auto'] });
+		new MutationObserver(applyCss).observe(codeCss, { subtree: true, childList: true, characterData: true });
+		applyCss();
+		if (codeJs.hasAttribute('data-auto')) runCode();
+		else draw('code-output', el('p', { className: 'hint', textContent: 'Press Run, or turn on running for everyone.' }));
+
+		// Pictures as assets.
+		const gallery = () => {
+			const byName = new Map();
+			for (const asset of webstrate.assets) if (/\.(png|jpe?g|gif|webp|svg|avif)$/i.test(asset.fileName)) byName.set(asset.fileName, asset);
+			draw('gallery', byName.size
+				? el('div', { className: 'gallery' }, ...[...byName.keys()].map((name) => el('figure', {},
+					el('img', { src: encodeURIComponent(name), alt: name, loading: 'lazy' }),
+					el('figcaption', { textContent: name }))))
+				: el('p', { className: 'hint', textContent: 'No pictures yet.' }));
+		};
+		$('#picture').addEventListener('change', async (e) => {
+			for (const file of e.target.files) await webstrate.addAssetFromFile(file);
+			e.target.value = '';
+		});
+		webstrate.on('asset', gallery);
+		webstrate.on('assetDeleted', gallery);
+		gallery();
+	}
+
+	if (webstrate.loaded) init();
+	else webstrate.on('loaded', init);
+})();
+</script>
