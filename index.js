@@ -167,7 +167,18 @@ async function setupMessageChannel(repo) {
 	})
 }
 
-await installServiceWorker();
+try {
+	await installServiceWorker();
+} catch (error) {
+	// E.g. "Failed to access storage" in a private window, or with site data blocked: the app
+	// cannot work without the service worker and IndexedDB, so say so instead of hanging.
+	document.body.innerHTML = generateLoadingPage();
+	document.querySelector("#message").textContent = "MyWebstrates cannot store data in this browser window, "
+		+ "so it cannot run here. This happens in private windows of some browsers, and when site data "
+		+ "is blocked for this site. Open it in a normal window, or allow site data for this site.";
+	document.querySelector(".spinner").style.display = "none";
+	throw error;
+}
 const repo = await initializeRepo()
 _automerge.repo = repo;
 self.Automerge = Automerge;

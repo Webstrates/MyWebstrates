@@ -4,7 +4,7 @@
 // handling in coreFederation.js. Not ported from Webstrates.
 
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { sleep, twoPagesOnNewStrate, waitForFunction } from './harness.js';
+import { sleep, startEnvironment, twoPagesOnNewStrate, waitForFunction } from './harness.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -108,3 +108,19 @@ test('pages loaded at the same time sync with each other', async () => {
 		expect(await waitForFunction(pageA, (r) => document.getElementById(`b-${r}`), 10000, round), `round ${round}: B to A`).toBe(true);
 	}
 }, 180000);
+
+test('a browser window that cannot store data gets an explanation', async () => {
+	// A fresh profile, so the service worker is not installed yet; registering it fails as in a
+	// private window ("Failed to access storage").
+	const fresh = await startEnvironment();
+	try {
+		const page = await fresh.newPage('no storage');
+		await page.evaluateOnNewDocument(() => {
+			navigator.serviceWorker.register = () => Promise.reject(new TypeError('Failed to access storage.'));
+		});
+		await page.goto(`${fresh.origin}/`, { waitUntil: 'networkidle0' });
+		expect(await waitForFunction(page, () => document.getElementById('message')?.textContent.includes('cannot store data'), 10000)).toBe(true);
+	} finally {
+		await fresh.stop();
+	}
+}, 60000);
