@@ -121,6 +121,11 @@ function handleSignal(wid, senderClientId, message) {
 		return;
 	}
 
+	if (message.close) {
+		webrtcClients.get(wid).get(message.recipientId)?.closedByPeer();
+		return;
+	}
+
 	if (message.sdp || message.ice) {
 		const webrtcClient = webrtcClients.get(wid).get(message.recipientId);
 		if (webrtcClient) {
@@ -204,7 +209,7 @@ function WebRTCClient(ownId, recipientId, clientRecipientId, node, wid, { listen
 			case 'closed':
 			case 'disconnected':
 			case 'failed':
-				onCloseCallback && onCloseCallback(event);
+				if (!reaped) onCloseCallback && onCloseCallback(event);
 				reap();
 				break;
 		}
@@ -224,6 +229,26 @@ function WebRTCClient(ownId, recipientId, clientRecipientId, node, wid, { listen
 		}
 	};
 
+	// Closing tells the other side at once; otherwise it would only notice when ICE reports the
+	// connection disconnected, seconds later (a stopped video kept showing its last frame).
+	const closeAndTell = () => {
+		if (!reaped) {
+			node.webstrate.signal({
+				__internal_webrtc: true,
+				close: true,
+				senderId: ownId,
+				recipientId
+			}, clientRecipientId);
+		}
+		reap();
+	};
+
+	const closedByPeer = () => {
+		if (reaped) return;
+		onCloseCallback && onCloseCallback();
+		reap();
+	};
+
 	// Removes this client from its wid's map and closes the connection. Idempotent: called both from
 	// gotStateChange and from the timers for clients that never connected.
 	const reap = () => {
@@ -240,13 +265,13 @@ function WebRTCClient(ownId, recipientId, clientRecipientId, node, wid, { listen
 
 	return {
 		id: ownId, active, listener, streamer, peerConnection,
-		close, reap,
+		close, reap, closedByPeer,
 		onRemoteStream: callback => onRemoteStreamCallback = callback,
 		onConnect: callback => onConnectCallback = callback,
 		stub: {
 			isConnected: () => !!peerConnection &&
 				['checking', 'connected', 'completed'].includes(peerConnection.iceConnectionState),
-			close: () => peerConnection.close(),
+			close: closeAndTell,
 			onclose: callback => onCloseCallback = callback
 		},
 		start, handleMessage

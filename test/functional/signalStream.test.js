@@ -154,6 +154,62 @@ describe('two pages', () => {
 	}, 40000);
 });
 
+describe('closing a stream connection', () => {
+	// Not ported: upstream's close() only closes the local RTCPeerConnection, and the other side
+	// notices seconds later, when ICE reports the connection disconnected (a stopped video showed
+	// its last frame until then). close() now tells the other side.
+	let pageA, pageB;
+
+	beforeAll(async () => {
+		[pageA, pageB] = await openPages(await env.newStrate(), 2);
+		await pageA.evaluate(() => {
+			window.__stubs = [];
+			window.__closed = [];
+			const canvas = Object.assign(document.createElement('canvas'), { width: 160, height: 120 });
+			setInterval(() => canvas.getContext('2d').fillRect(0, 0, 10, 10), 100);
+			document.body.webstrate.signalStream((clientId, connect) => {
+				const stub = connect(canvas.captureStream(10), {}, () => {});
+				stub.onclose(() => window.__closed.push(Date.now()));
+				window.__stubs.push(stub);
+			});
+		});
+		await pageB.evaluate(() => {
+			window.__stubs = [];
+			window.__closed = [];
+			window.__listener = (senderClientId, metaData, accept) => {
+				const stub = accept(() => {});
+				stub.onclose(() => window.__closed.push(Date.now()));
+				window.__stubs.push(stub);
+			};
+			document.body.webstrate.on('signalStream', window.__listener);
+		});
+	});
+
+	const connected = (page) => waitForFunction(page, () => window.__stubs.length === 1 && window.__stubs[0].isConnected(), 10000);
+
+	test('the listener learns at once that the streamer closed', async () => {
+		expect(await connected(pageA)).toBe(true);
+		expect(await connected(pageB)).toBe(true);
+		await pageA.evaluate(() => window.__stubs[0].close());
+		expect(await waitForFunction(pageB, () => window.__closed.length === 1, 1500)).toBe(true);
+		expect(await pageB.evaluate(() => window.__stubs[0].isConnected())).toBe(false);
+	});
+
+	test('the streamer learns at once that the listener closed', async () => {
+		await pageA.evaluate(() => { window.__stubs = []; window.__closed = []; });
+		await pageB.evaluate(() => { window.__stubs = []; window.__closed = []; });
+		// A new listener registration asks for streams again.
+		await pageB.evaluate(() => {
+			document.body.webstrate.off('signalStream', window.__listener);
+			document.body.webstrate.on('signalStream', (senderClientId, metaData, accept) => window.__stubs.push(accept(() => {})));
+		});
+		expect(await connected(pageA)).toBe(true);
+		await sleep(500);
+		await pageB.evaluate(() => window.__stubs.at(-1).close());
+		expect(await waitForFunction(pageA, () => window.__closed.length === 1, 1500)).toBe(true);
+	});
+});
+
 describe('more than two pages (upstream issue #61)', () => {
 	let pages;
 
