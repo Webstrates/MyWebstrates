@@ -330,7 +330,9 @@ coreRepoModule.peerIdOf = (repo) => backends.get(repo).backend.peerId;
  * Page side of the page <-> service worker channel. Connects over a MessageChannel and keeps
  * the connection alive: browsers stop idle service workers, after which the port silently goes
  * dead. A heartbeat keeps the service worker running while the page is open and detects a
- * restart (new boot ID), upon which the page reconnects.
+ * restart (new boot ID), upon which the page reconnects. The page also reconnects when the
+ * service worker dropped its connection for missing heartbeats (background tabs' timers are
+ * throttled).
  * @returns {Promise<boolean>} false if no service worker controls the page.
  */
 coreRepoModule.connectToServiceWorker = async (repo, { timeout = DEFAULT_CONNECT_TIMEOUT, relay = false } = {}) => {
@@ -369,16 +371,29 @@ coreRepoModule.connectToServiceWorker = async (repo, { timeout = DEFAULT_CONNECT
 		}
 	};
 
+	let reconnecting;
+	const reconnect = (reason) => {
+		if (reconnecting) return;
+		console.log(reason);
+		reconnecting = connect()
+			.catch((error) => console.error("Reconnecting to the service worker failed", error))
+			.finally(() => (reconnecting = undefined));
+	};
+
 	navigator.serviceWorker.addEventListener("message", (event) => {
 		if (event.data?.type !== "HEARTBEAT") return;
+		const { connected, relayConnected } = event.data;
 		if (bootId && event.data.bootId !== bootId) {
-			console.log("Service worker restarted, reconnecting");
-			connect().catch((error) => console.error("Reconnecting to the service worker failed", error));
+			reconnect("Service worker restarted, reconnecting");
+		} else if (connected === false || (relay && relayConnected === false)) {
+			reconnect("Service worker dropped the connection, reconnecting");
 		}
 		bootId = event.data.bootId;
 	});
 	const beat = () => navigator.serviceWorker.controller?.postMessage({ type: "HEARTBEAT", repoId: repo.id });
 	setInterval(beat, HEARTBEAT_INTERVAL);
+	// A tab coming back to the foreground finds out at once.
+	globalThis.document?.addEventListener("visibilitychange", beat);
 	// A new controller (service worker update) also needs a new connection.
 	navigator.serviceWorker.addEventListener("controllerchange", () => {
 		bootId = undefined;
@@ -432,7 +447,10 @@ coreRepoModule.createServiceWorkerChannel = (repoPromise) => {
 					const page = pages.get(key);
 					if (page) page.lastSeen = Date.now();
 				}
-				event.source?.postMessage({ type: "HEARTBEAT", bootId });
+				event.source?.postMessage({
+					type: "HEARTBEAT", bootId,
+					connected: pages.has(repoId), relayConnected: pages.has(`${repoId}:relay`),
+				});
 				return true;
 			}
 			return false;

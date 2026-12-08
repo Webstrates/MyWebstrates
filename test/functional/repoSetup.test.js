@@ -4,14 +4,14 @@
 // handling in coreFederation.js. Not ported from Webstrates.
 
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { twoPagesOnNewStrate, waitForFunction } from './harness.js';
+import { sleep, twoPagesOnNewStrate, waitForFunction } from './harness.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-let env, pageA;
+let env, pageA, pageB;
 
 beforeAll(async () => {
-	({ env, pageA } = await twoPagesOnNewStrate());
+	({ env, pageA, pageB } = await twoPagesOnNewStrate());
 });
 
 afterAll(async () => {
@@ -74,3 +74,22 @@ test('strate code can import the Automerge packages through the import map', asy
 	})()`);
 	expect(result).toEqual({ sameRepoClass: true, validUrl: true, fromWorks: true, heads: true });
 });
+
+test('a page the service worker dropped for missing heartbeats reconnects', async () => {
+	// Chrome throttles timers in background tabs, so a hidden page can miss heartbeats for longer
+	// than the service worker waits (30 s) and be dropped.
+	await pageB.evaluate(() => {
+		const worker = navigator.serviceWorker.controller;
+		const postMessage = worker.postMessage.bind(worker);
+		window.__heartbeats = true;
+		worker.postMessage = (message, ...rest) => (message?.type === 'HEARTBEAT' && !window.__heartbeats ? undefined : postMessage(message, ...rest));
+		window.__heartbeats = false;
+	});
+	await sleep(47000);
+	await pageB.evaluate(() => (window.__heartbeats = true));
+	await sleep(3000);
+	await pageA.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<p id="after-drop">from A</p>'));
+	expect(await waitForFunction(pageB, () => document.getElementById('after-drop'), 10000)).toBe(true);
+	await pageB.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<p id="from-b">from B</p>'));
+	expect(await waitForFunction(pageA, () => document.getElementById('from-b'), 10000)).toBe(true);
+}, 90000);
