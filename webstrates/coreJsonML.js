@@ -196,13 +196,7 @@ function fromHTML(elem, filter) {
 					// as toHTML and exports read them. Style too is stored as written, not as the browser's
 					// normalized style.cssText, which would differ from the attribute on this page.
 					if ('string' === typeof attr[i].value) {
-						//Not sure why you would ever force attribtues on svg elements to be lowercase, they are case sensitive?
-						if (false && elem.namespaceURI === 'http://www.w3.org/2000/svg') {
-							console.assert(false, "We should never lowercase any attributes in svg namespace!");
-							props[attr[i].name.toLowerCase()] = attr[i].value;
-						} else {
-							props[attr[i].name] = coreUtils.escape(attr[i].value);
-						}
+						props[attr[i].name] = coreUtils.escape(attr[i].value);
 					}
 					hasAttrib = true;
 				}
