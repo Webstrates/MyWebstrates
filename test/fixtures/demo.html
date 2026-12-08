@@ -595,6 +595,24 @@ every(1000, () =&gt; {
 			try { localStorage.setItem('demo-editor-style', styleName); } catch (e) {}
 			applyEditor();
 		});
+		// Embeds the figure (see below) in the document: after the block the cursor is in, or at
+		// the end. Transcluded, so it is the same figure as everywhere else.
+		const embedFigure = async () => {
+			const doc = companionDoc();
+			const src = $('#figure').getAttribute('src');
+			if (!doc?.body) { toast('The document has not loaded yet.'); return; }
+			if (!src) { toast('Create the figure first, in “A figure, transcluded twice”.'); return; }
+			const frame = doc.createElement('iframe');
+			frame.setAttribute('src', src);
+			frame.setAttribute('style', 'display: block; width: 100%; aspect-ratio: 800 / 260; border: 1px solid #ddd; border-radius: 6px; margin: 1em 0;');
+			const selection = doc.getSelection();
+			let block = selection?.rangeCount ? selection.getRangeAt(0).endContainer : null;
+			if (block?.nodeType !== Node.ELEMENT_NODE) block = block?.parentElement;
+			while (block && block.parentElement !== doc.body) block = block.parentElement;
+			if (block) block.after(frame); else doc.body.append(frame);
+			await companion.contentWindow.webstrate.dataSaved();
+			figureUi();
+		};
 		const companionUi = () => {
 			const src = companion.getAttribute('src');
 			setHidden(companion, !src);
@@ -607,6 +625,7 @@ every(1000, () =&gt; {
 				command('H', 'Heading', (doc) => doc.execCommand('formatBlock', false, 'h1')),
 				command('¶', 'Paragraph', (doc) => doc.execCommand('formatBlock', false, 'p')),
 				command('•', 'List', (doc) => doc.execCommand('insertUnorderedList')),
+				command('🖼 Figure', 'Embed the figure where the cursor is', embedFigure),
 				el('span', { className: 'hint', textContent: 'Style:' }), styleSelect,
 			] : []));
 		};
@@ -618,6 +637,8 @@ every(1000, () =&gt; {
 			companion.webstrate.on('transcluded', async () => {
 				const doc = companionDoc();
 				if (!doc || doc.querySelector('h1')) return;
+				// A new document: the figure card's button offers to embed the figure again.
+				setTimeout(figureUi, 0);
 				doc.title = 'A shared document';
 				const heading = doc.createElement('h1');
 				heading.textContent = 'A shared document';
@@ -692,17 +713,17 @@ every(1000, () =&gt; {
 			});
 			const clear = el('button', { textContent: 'Clear' });
 			clear.addEventListener('click', () => figureSvg()?.querySelectorAll('path').forEach((path) => path.remove()));
-			const put = el('button', { textContent: figureInDocument() ? '✓ In the document' : 'Put it in the document', disabled: figureInDocument() || !companionDoc() });
-			put.addEventListener('click', async () => {
-				const doc = companionDoc();
-				if (!doc || figureInDocument()) return;
-				const frame = doc.createElement('iframe');
-				frame.setAttribute('src', src);
-				frame.setAttribute('style', 'display: block; width: 100%; aspect-ratio: 800 / 260; border: 1px solid #ddd; border-radius: 6px; margin: 1em 0;');
-				doc.body.append(frame);
-				await companion.contentWindow.webstrate.dataSaved();
-				figureUi();
-			});
+			let put;
+			if (!companion.getAttribute('src')) {
+				put = el('span', { className: 'hint', textContent: 'Create the document above to put the figure in it.' });
+			} else if (!companionDoc()?.body) {
+				put = el('span', { className: 'hint', textContent: 'The document is loading…' });
+			} else if (figureInDocument()) {
+				put = el('button', { textContent: '✓ In the document', disabled: true });
+			} else {
+				put = el('button', { textContent: 'Put it in the document', title: 'Or use 🖼 Figure in the editor to put it where the cursor is' });
+				put.addEventListener('click', embedFigure);
+			}
 			draw('figure-toolbar', ...swatches, clear, put);
 		};
 		figure.webstrate.on('transcluded', attachPen);
@@ -729,6 +750,12 @@ every(1000, () =&gt; {
 			$('#make-figure').disabled = false;
 		});
 		new MutationObserver(figureUi).observe(figure, { attributes: true, attributeFilter: ['src'] });
+		new MutationObserver(figureUi).observe(companion, { attributes: true, attributeFilter: ['src'] });
+		// The figure may be embedded or removed by anyone editing the document.
+		companion.webstrate.on('transcluded', () => {
+			const body = companionDoc()?.body;
+			if (body) new MutationObserver(figureUi).observe(body, { childList: true });
+		});
 		figureUi();
 
 		// Time travel through the document: its version pages, in your style.
@@ -775,7 +802,17 @@ every(1000, () =&gt; {
 				travelFrame.src = `${documentUrl()}${travel.value}/`;
 			}, 300);
 		});
+		let travelSrc = documentUrl();
 		setInterval(() => {
+			if (documentUrl() !== travelSrc) {
+				// No document any more, or a new one: start over.
+				travelSrc = documentUrl();
+				travelReady = false;
+				travel.disabled = true;
+				travelFrame = undefined;
+				travelHint(travelSrc ? 'Drag the slider to look back.' : 'Create the document above, edit it, then drag the slider to look back.');
+				travelLabel();
+			}
 			const version = documentVersion();
 			if (version === undefined || (travelReady && Number(travel.max) === version)) return;
 			const atEnd = !travelReady || travel.value === travel.max;
