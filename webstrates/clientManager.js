@@ -15,10 +15,9 @@ globalObject.createEvent('clientPart*');
 let clientId;
 let clients = [];
 
+// As upstream, the list includes this client.
 Object.defineProperty(globalObject.publicObject, 'clients', {
-	get: () => {
-		return clients;
-	}
+	get: () => clientId === undefined ? [...clients] : [clientId, ...clients.filter((id) => id !== clientId)]
 });
 
 Object.defineProperty(globalObject.publicObject, 'clientId', {

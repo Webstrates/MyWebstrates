@@ -37,6 +37,8 @@ test('each page has its own clientId', () => {
 test('pages see each other in webstrate.clients', async () => {
 	expect(await waitForFunction(pageA, (id) => webstrate.clients.includes(id), 15000, idB)).toBe(true);
 	expect(await waitForFunction(pageB, (id) => webstrate.clients.includes(id), 15000, idA)).toBe(true);
+	// As upstream, each page is in its own list too.
+	expect(await pageA.evaluate((id) => webstrate.clients.includes(id), idA)).toBe(true);
 }, 30000);
 
 test('a document-level signal reaches the other page with the sender clientId', async () => {
